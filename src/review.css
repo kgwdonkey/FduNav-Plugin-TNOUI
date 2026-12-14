@@ -1,0 +1,639 @@
+/* Common type scale and control states shared with the plugin market. */
+:root,
+:root[data-theme] {
+    --headline: var(--font-family-sans);
+    --arrive: cubic-bezier(0.25, 0.58, 0.23, 1);
+    --depart: cubic-bezier(0.56, 0.02, 0.83, 0.48);
+    --sheet: #0b191e;
+    --heading: #c7e4e2;
+    --rule: #37595d;
+}
+.tn-app .tn-heading {
+    height: 42px;
+    letter-spacing: 0;
+    background: #102126;
+    border-color: #253d42;
+    border-bottom-color: var(--rule);
+    padding: 4px 9px 4px 15px;
+    box-shadow: inset 0 1px #244046;
+}
+.tn-app .tn-heading strong,
+.tn-place header strong,
+.tn-lookup header,
+.tn-inset header,
+.tn-app .tn-group summary,
+.tn-app .tn-trigger b {
+    font: 650 17px/1.4 var(--headline);
+    text-shadow: none;
+    letter-spacing: 0;
+    color: var(--aqua);
+}
+.tn-app .tn-heading strong {
+    font-size: 18px;
+}
+.tn-app .tn-trigger {
+    border: 1px solid var(--rule);
+    background: #0b171b;
+    gap: 4px;
+    padding: 4px;
+}
+.tn-app .tn-trigger b {
+    font-size: 17px;
+    padding: 0 9px;
+}
+.tn-app .tn-trigger button,
+.tn-app .tn-heading .tn-layout,
+.tn-app .tn-heading button:not([aria-label='关闭面板']),
+.tn-place .tn-switches button,
+.tn-app .tn-switches button {
+    color: #cfe6e5;
+    background: #0b1a1e;
+    border: 1px solid #3f686b;
+    box-shadow: none;
+    min-height: 29px;
+    font: 500 13px/1.4 var(--headline);
+    text-shadow: none;
+}
+.tn-app .tn-trigger button:hover,
+.tn-app .tn-heading .tn-layout:hover,
+.tn-app .tn-heading button:not([aria-label='关闭面板']):hover,
+.tn-app .tn-switches button:hover {
+    background: #19373c;
+    color: var(--gold);
+}
+.tn-app .tn-group summary {
+    font-size: 15px;
+    color: #d6e6e4;
+}
+.tn-app .tn-desk-body,
+.tn-app .tn-compact,
+.tn-app .tn-policies {
+    font-family: var(--font-family-sans);
+}
+.tn-app .tn-bulletin b,
+.tn-app .tn-action,
+.tn-app .tn-policy span {
+    font-size: 14px;
+}
+.tn-app .tn-policy small,
+.tn-app .tn-bulletin small,
+.tn-app .tn-next small {
+    font-size: 12.5px;
+}
+.tn-app .tn-action time {
+    font-size: 12px;
+}
+.tn-app .tn-top .tn-mark:before {
+    opacity: 0.46;
+}
+.tn-app .tn-top .tn-readouts button {
+    font-size: 13px;
+}
+.tn-app .tn-lookup header,
+.tn-place header {
+    background: linear-gradient(110deg, #193032, #0c1c21);
+    border-bottom: 1px solid #3f6264;
+    color: var(--aqua);
+}
+.tn-app .tn-lookup header small {
+    color: var(--gold);
+}
+.tn-app .tn-inset header {
+    font-size: 16px;
+}
+.tn-app .tn-inset header small {
+    font-size: 12px;
+}
+.tn-app .tn-dock button:not(.tn-key) {
+    width: clamp(68px, 6.2vw, 99px);
+    height: 93px;
+}
+.tn-app .tn-dock button > span:last-child {
+    white-space: normal;
+    font-size: 12px;
+    line-height: 15px;
+    height: 32px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+.tn-app .tn-dock button.current {
+    border-color: var(--gold);
+    box-shadow: 0 -2px 6px #dcda5035;
+}
+.tn-app .tn-place-body {
+    font-size: 14px;
+}
+.tn-app .tn-taskdetail,
+.tn-app .tn-content .notice-detail {
+    animation-duration: 0.49s;
+}
+.tn-week {
+    --period: 56px;
+    min-width: 0;
+    min-height: 0;
+}
+.tn-app .tn-side.side-week {
+    width: min(1185px, calc(100vw - 98px));
+    max-height: calc(100dvh - var(--hud) - 10px);
+}
+.tn-weeklayout {
+    grid-template-columns: minmax(0, 1fr) 180px;
+}
+.tn-weekscroll {
+    max-height: clamp(190px, calc(100dvh - 336px), 760px);
+    isolation: isolate;
+    outline: 1px solid var(--rule);
+    overscroll-behavior: contain;
+    scrollbar-color: #498d8a #0b1619;
+}
+.tn-timetable {
+    display: grid;
+    min-width: 100%;
+    border-top: 1px solid var(--rule);
+    background: #081518;
+    color: #c5d9d6;
+    font: 14px/1.36 var(--font-family-sans);
+    font-variant-numeric: tabular-nums;
+}
+.tn-timetable :is(.tn-day, .tn-period, .tn-daybody, .tn-week-events) {
+    border-right: 1px solid #27494b;
+    min-width: 0;
+}
+.tn-day,
+.tn-period {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: sticky;
+    background: #112327;
+    z-index: 2;
+    border-bottom: 1px solid #345558;
+}
+.tn-day {
+    top: 0;
+    font-weight: 600;
+    font-size: 13px;
+    white-space: pre;
+}
+.tn-day.today {
+    background: #1b393c;
+    color: var(--gold);
+    box-shadow: inset 0 -2px var(--aqua);
+}
+.tn-period {
+    left: 0;
+    gap: 6px;
+    color: var(--reading);
+    font: 12px var(--ph);
+    z-index: 1;
+}
+.tn-period small {
+    font-family: var(--font-family-sans);
+    color: #8eabaa;
+    font-size: 11px;
+}
+.tn-corner {
+    z-index: 3;
+    left: 0;
+}
+.tn-daybody {
+    position: relative;
+    background: repeating-linear-gradient(
+        transparent 0 calc(var(--period) - 1px),
+        #27494b calc(var(--period) - 1px) var(--period)
+    );
+}
+.tn-daybody.today {
+    background-color: #102529;
+}
+.tn-app .tn-class,
+.tn-week-events button {
+    display: flex;
+    position: absolute;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 4px;
+    overflow: hidden;
+    text-align: left;
+    background: color-mix(in srgb, currentColor 10%, #0a181c);
+    font: 13px/1.35 var(--font-family-sans);
+    padding: 4px 7px;
+    border: 1px solid color-mix(in srgb, currentColor 19%, #0a181c);
+    border-left: 3px solid currentColor;
+    min-width: 0;
+}
+.tn-class b,
+.tn-class small,
+.tn-week-events small {
+    display: -webkit-box;
+    width: 100%;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    line-clamp: 2;
+    -webkit-line-clamp: 2;
+}
+.tn-class b {
+    font-weight: 650;
+    line-clamp: 3;
+    -webkit-line-clamp: 3;
+    text-wrap: pretty;
+}
+.tn-class small,
+.tn-week-events small {
+    color: #d1dfd9;
+    font-size: 12px;
+}
+.tn-class[data-periods='1'] :is(b, small) {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.tn-class[data-periods='1'] {
+    gap: 2px;
+}
+.tn-app :is(.tn-class, .tn-week-events button):is(:hover, :focus-visible, [aria-pressed='true']) {
+    outline: 1px solid var(--gold);
+    outline-offset: -1px;
+    box-shadow: inset 0 0 16px #f9e5840a;
+}
+.tn-week-events button {
+    position: relative;
+    width: calc(100% - 4px);
+    margin: 2px;
+    color: #89d2c5;
+}
+.tn-week .tn-selected {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+    color: var(--gold);
+    font-size: 14px;
+}
+.tn-week .tn-selected span {
+    font-size: 13px;
+}
+.tn-week .tn-selected b {
+    color: var(--aqua);
+}
+.tn-week .tn-weekbar {
+    gap: 5px;
+}
+.tn-week .tn-weekbar button {
+    font-size: 13px;
+}
+.tn-week aside p {
+    font-size: 13px;
+    line-height: 1.42;
+    overflow-wrap: anywhere;
+}
+.tn-app .tn-week aside {
+    min-width: 0;
+    max-height: clamp(190px, calc(100dvh - 336px), 760px);
+    overflow: auto;
+}
+.tn-app .tn-week .tn-selected button:hover {
+    background: #162f32;
+    color: var(--gold);
+}
+.tn-app .calendar-timeline-week .calendar-time-content {
+    min-width: 950px;
+}
+.tn-app .calendar-time-columns .calendar-timed-event {
+    padding: 3px 4px 3px 8px;
+    line-height: 1.25;
+    gap: 2px;
+    font-size: 13px;
+    container-type: size;
+}
+.tn-app .calendar-timed-event strong {
+    font-size: 13px;
+    font-weight: 600;
+    color: #daebe6;
+    -webkit-line-clamp: 2;
+}
+.tn-app .calendar-timed-event span,
+.tn-app .calendar-timed-event small {
+    overflow: hidden;
+    color: var(--reading);
+    font-size: 12px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    min-height: 0;
+}
+.tn-app .calendar-timed-event span:nth-of-type(2) {
+    color: var(--gold);
+    order: 1;
+}
+.tn-app .calendar-timed-event span:first-of-type {
+    order: 2;
+}
+.tn-app .calendar-timed-event small {
+    order: 3;
+}
+@container (max-height: 70px) {
+    .calendar-timed-event small,
+    .calendar-timed-event span:first-of-type {
+        display: none;
+    }
+    .tn-app .calendar-timed-event strong {
+        -webkit-line-clamp: 1;
+    }
+}
+@media (max-width: 1130px) {
+    .tn-weeklayout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .tn-app .tn-week aside {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        max-height: none;
+        gap: 4px 10px;
+        border-left: 0;
+        padding: 0;
+    }
+    .tn-app .tn-week aside h3,
+    .tn-week .tn-bars,
+    .tn-week .tn-wpie {
+        grid-column: 1/-1;
+    }
+    .tn-week .tn-weekscroll {
+        max-height: clamp(170px, calc(100dvh - 300px), 690px);
+    }
+    .tn-week .tn-selected {
+        position: sticky;
+        bottom: 0;
+        background: #071518;
+        z-index: 3;
+        box-shadow: 0 -6px 14px #02090d;
+        padding: 7px;
+    }
+    .tn-week .tn-selected .tn-badge {
+        display: none;
+    }
+}
+@media (max-width: 780px) {
+    .tn-week {
+        --period: 54px;
+    }
+    .tn-app .tn-side.side-week {
+        width: calc(100% - 76px);
+    }
+    .tn-app .tn-week aside {
+        grid-template-columns: 1fr 1fr;
+    }
+    .tn-week .tn-selected {
+        font-size: 13px;
+    }
+    .tn-week .tn-selected span {
+        font-size: 12px;
+    }
+}
+@media (max-width: 540px) {
+    .tn-app .tn-side.side-week {
+        width: 100%;
+    }
+    .tn-app .tn-heading strong {
+        font-size: 16px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .tn-app * {
+        animation: none !important;
+        transition: none !important;
+    }
+}
+
+.tn-info {
+    padding: 10px;
+    background: #0e2023;
+    border: 1px solid #315456;
+    margin: 10px 0;
+}
+.tn-info header,
+.tn-app .tn-place .tn-info header {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    background: none;
+    border: none;
+    font: 600 14px/1.5 var(--headline);
+    color: var(--aqua);
+    padding: 0;
+    min-height: 0;
+}
+.tn-info header span {
+    color: var(--gold);
+    margin-left: auto;
+    font-size: 13px;
+}
+.tn-info p {
+    margin: 7px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    color: var(--reading);
+}
+.tn-info small {
+    display: block;
+    line-height: 1.55;
+    margin-top: 5px;
+    color: var(--dim);
+    font-size: 12px;
+}
+.tn-info small.tn-negative {
+    color: var(--red);
+}
+.tn-info b,
+.tn-library-list b {
+    color: var(--gold);
+    font-family: var(--ph);
+    white-space: nowrap;
+}
+.tn-info button,
+.tn-app .tn-place .tn-info button {
+    background: #142e30;
+    border: 1px solid #427574;
+    color: #9cded5;
+    width: auto;
+    height: auto;
+    font: 13px/1.4 var(--headline);
+    padding: 4px 8px;
+    margin-left: auto;
+    border-radius: 1px;
+}
+.tn-info button:hover,
+.tn-app .tn-place .tn-info button:hover {
+    color: #fff;
+    border-color: var(--aqua);
+}
+.tn-meal-actions {
+    display: flex;
+    gap: 7px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+}
+.tn-meal-actions button {
+    flex: 1 1 auto;
+}
+.tn-info progress {
+    width: 100%;
+    height: 8px;
+    accent-color: #5acac2;
+    display: block;
+}
+.tn-place .tn-meal {
+    border-top: 1px dashed #365854;
+    margin-top: 9px;
+}
+
+.tn-app .tn-next .tn-number {
+    white-space: nowrap;
+    margin-right: 8px;
+}
+.tn-app .tn-period {
+    font: 13px/1.3 var(--font-family-sans);
+    font-variant-numeric: tabular-nums;
+}
+.tn-app .tn-period small {
+    color: #85aaa8;
+    min-width: 14px;
+    text-align: right;
+}
+.tn-app .tn-week .tn-day {
+    font-size: 13px;
+}
+.tn-app .tn-class small {
+    overflow-wrap: break-word;
+    word-break: normal;
+}
+.tn-app .tn-week .tn-selected {
+    align-items: center;
+}
+.tn-app .tn-week .tn-selected button {
+    font-size: 13px;
+    background: #142d31;
+    border-color: #497476;
+}
+.tn-app .tn-week .tn-selected .tn-accent {
+    color: #a0d8d2;
+}
+.tn-app .calendar-timed-event span:nth-of-type(2) {
+    white-space: normal;
+    overflow-wrap: break-word;
+}
+@container (min-height: 75px) {
+    .tn-app .calendar-timed-event span:nth-of-type(2) {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+    }
+}
+@container (max-width: 105px) {
+    .tn-app .calendar-timed-event small {
+        display: none;
+    }
+}
+
+.tn-dayagenda {
+    min-width: 0;
+}
+.tn-daypicker {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 3px;
+    margin: 0 0 10px;
+    position: sticky;
+    top: -10px;
+    background: #09161b;
+    z-index: 1;
+    padding: 4px 0;
+}
+.tn-app .tn-daypicker button {
+    font: 13px/1.45 var(--font-family-sans);
+    color: var(--reading);
+    background: #0e1d23;
+    position: relative;
+    border: 1px solid var(--rule);
+    padding: 4px 0 9px;
+}
+.tn-app .tn-daypicker .today {
+    color: var(--gold);
+}
+.tn-app .tn-daypicker :is(button[aria-pressed='true'], button:hover) {
+    border-color: var(--aqua);
+    background: #1b373a;
+    color: #eff5e4;
+}
+.tn-daypicker b {
+    display: block;
+    font-size: 14px;
+}
+.tn-daypicker i {
+    position: absolute;
+    bottom: 4px;
+    left: calc(50% - 6px);
+    width: 12px;
+    background: var(--aqua);
+    height: 2px;
+}
+.tn-entry {
+    padding: 9px 10px;
+    font-size: 13px;
+    line-height: 1.65;
+    color: #b9d1cd;
+    margin-bottom: 7px;
+    border: 1px solid #2a4449;
+    border-left: 3px solid;
+    background: #102024;
+    overflow-wrap: anywhere;
+}
+.tn-entry time {
+    display: flex;
+    justify-content: space-between;
+    color: #a7c5c1;
+    font-variant-numeric: tabular-nums;
+}
+.tn-entry time span {
+    color: var(--gold);
+}
+.tn-entry strong {
+    display: block;
+    font-size: 15px;
+    margin-top: 1px;
+}
+.tn-app .tn-entry button {
+    border: 1px solid #426767;
+    background: #112d31;
+    padding: 4px 8px;
+    font-size: 13px;
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+    color: #9cdeda;
+    margin: 5px 6px 1px 0;
+}
+.tn-app .tn-entry button:hover {
+    color: var(--gold);
+    border-color: currentColor;
+}
+.tn-app .tn-entry button .icon {
+    width: 14px;
+    height: 14px;
+}
+@media (max-width: 760px) {
+    .tn-app .tn-side.side-week {
+        width: 100%;
+    }
+    .tn-app .tn-week aside {
+        border-top: 1px solid var(--rule);
+        padding-top: 10px;
+    }
+    .tn-week .tn-weekbar {
+        margin-bottom: 6px;
+    }
+}

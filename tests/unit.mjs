@@ -1,0 +1,447 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+    asLayout,
+    building,
+    campusOf,
+    orderTodos,
+    circledCourse,
+    pluginTarget,
+    deadline
+} from '../src/model.ts'
+const root = join(import.meta.dirname, '..')
+test('only declared app view, no page or service override ownership', () => {
+    const p = JSON.parse(readFileSync(join(root, 'plugin.json')))
+    assert.deepEqual(p.views, { app: 'index.html' })
+    for (const prop of ['pages', 'widgets', 'operations', 'accessPermissions', 'hostPermissions'])
+        assert.ok(!p[prop])
+    assert.ok(!p.permissions.includes('llmGenerate'))
+})
+test('no specific installed provider ids or references in runtime code', () => {
+    const code = readdirSync(join(root, 'src'))
+        .map((f) => readFileSync(join(root, 'src', f), 'utf8'))
+        .join('\n')
+    assert.doesNotMatch(code, /plugin\.[a-z][a-z0-9-]+\.[a-z][a-z0-9.-]*\//i)
+    assert.doesNotMatch(
+        code,
+        /createElement\(['"]iframe|<iframe|\.contentDocument|\.contentWindow|dangerouslySetInnerHTML|\beval\(/
+    )
+})
+test('same page id resolves to the sender, never a guessed provider', () => {
+    const links = ['unit.hello', 'unit.world'].map((id) => ({
+        pluginId: id,
+        route: 'plugin.' + id + '/index'
+    }))
+    for (const x of links) assert.equal(pluginTarget('plugin.index', links, x.pluginId), x.route)
+    assert.equal(pluginTarget('plugin.index', links), undefined)
+    assert.equal(pluginTarget(links[1].route, links), links[1].route)
+    for (const x of ['page.index', 'plugin.fake/index', 'plugin.unknown', 'plugin.index/..'])
+        assert.equal(pluginTarget(x, links, 'unit.world'), undefined)
+})
+test('map matches only known locations and excludes other campuses', () => {
+    assert.equal(building('光华楼东辅楼 203').name, '光华楼')
+    assert.equal(building('邯郸 第三教学楼').name, '第三教学楼')
+    assert.equal(building('枫林校区第二教学楼'), undefined)
+    assert.equal(campusOf('江湾校区 1 号楼'), 'jiangwan')
+    assert.equal(campusOf('张江二教'), 'zhangjiang')
+    assert.equal(campusOf('临时地点'), null)
+})
+test('expired meetings and all-day events do not mask upcoming classes', () => {
+    const next = { startMinute: 650, endMinute: 700 }
+    const allDay = { allDay: true }
+    assert.equal(circledCourse([allDay, { startMinute: 510, endMinute: 600 }, next], 600), next)
+    assert.equal(circledCourse([allDay, next], 700), allDay)
+    assert.equal(circledCourse([], 580), undefined)
+})
+test('tasks retain the underlying list and order by completion and due date', () => {
+    const a = { id: 1, title: 'A', completed: true, dueDate: '2026-12-13', dueTime: '08:00' }
+    const b = { ...a, id: 2, completed: false, dueDate: '' },
+        c = { ...a, id: 3, completed: false, dueDate: '2026-12-14' }
+    const items = [a, b, c]
+    assert.deepEqual(orderTodos(items), [c, b, a])
+    assert.deepEqual(items, [a, b, c])
+    assert.equal(deadline(c, '2026-12-14'), '08:00')
+    assert.equal(deadline(b, '2026-12-14'), '无期限')
+})
+test('invalid plugin storage does not become a route', () => {
+    for (const x of ['constructor', '__proto__', 'unknown', {}, null]) assert.equal(asLayout(x), 'decisions')
+    for (const x of ['week', 'overview', 'campus', 'decisions']) assert.equal(asLayout(x), x)
+})
+
+import { locations, allPlaces, findPlaces } from '../src/model.ts'
+import { base, bounds, zoomAt, pan, initial, valid, wheelPixels, atlas } from '../src/camera.ts'
+
+test('every indexed place is within the rendered atlas and can be found by name', () => {
+    assert.ok(locations.length >= 290)
+    assert.equal(new Set(allPlaces.map((p) => p.name)).size, allPlaces.length)
+    for (const p of allPlaces) {
+        const a = atlas(!p.id)
+        assert.ok(p.x >= a.x && p.x < a.x + a.w && p.y >= a.y && p.y < a.y + a.h, p.name)
+        assert.ok(
+            findPlaces(p.name).some((x) => x.name === p.name),
+            p.name
+        )
+        if (p.outline) assert.equal(p.outline.length % 2, 0)
+    }
+    for (const q of ['本部', '北区', '南区', '东区']) assert.ok(findPlaces(q).length > 8)
+})
+test('common room shorthand, areas, gates and building aliases do not collide', () => {
+    for (const [q, name] of [
+        ['H6301', '第六教学楼'],
+        ['五教', '第五教学楼'],
+        ['H2101', '第二教学楼'],
+        ['光草', '光华楼前草坪'],
+        ['北区 12#', '北区12号楼'],
+        ['北区宿舍12号楼', '北区12号楼'],
+        ['理图', '理科图书馆'],
+        ['南区食堂', '南区食堂'],
+        ['国定路校门', '本部东门'],
+        ['东辅楼', '光华楼'],
+        ['医学院路138号', '枫林校区']
+    ])
+        assert.equal(findPlaces(q)[0]?.name, name, q)
+    assert.equal(building('逸夫科技楼 203')?.name, '逸夫科技楼')
+    assert.equal(building('邯郸校区 光华楼前草坪')?.name, '光华楼前草坪')
+    assert.equal(building('江湾校区 H3203'), undefined)
+    assert.equal(findPlaces('图书馆', '宿舍').length, 0)
+    assert.equal(findPlaces('???').length, 0)
+})
+test('default drag follows two axes at multiple aspect ratios; reversal at a bound is immediate', () => {
+    for (const local of [true, false])
+        for (const s of [
+            { width: 1440, height: 900 },
+            { width: 980, height: 700 },
+            { width: 360, height: 480 },
+            { width: 2560, height: 1600 }
+        ]) {
+            const c = initial(local),
+                k = base(s) * c.zoom
+            const r = pan(c, { x: 36, y: -43 }, s, local)
+            assert.ok(Math.abs((c.x - r.x) * k - 36) < 0.0001 && Math.abs((r.y - c.y) * k - 43) < 0.0001)
+            const edge = pan(c, { x: 1e6, y: 1e6 }, s, local)
+            const reverse = pan(edge, { x: -1, y: -1 }, s, local)
+            assert.ok(
+                Math.abs((reverse.x - edge.x) * k - 1) < 0.0001 &&
+                    Math.abs((reverse.y - edge.y) * k - 1) < 0.0001
+            )
+        }
+})
+test('zoom anchor does not drift and wheel unit normalization preserves small deltas', () => {
+    const restored = { x: 912, y: 427, zoom: 1.34 }
+    assert.deepEqual(bounds(restored, { width: 0, height: 0 }, true), restored)
+    assert.deepEqual(bounds({ ...restored, x: NaN }, { width: 1440, height: 900 }, true), initial(true))
+    const s = { width: 1560, height: 890 },
+        p = { x: 1177, y: 325 }
+    for (const local of [true, false]) {
+        const c = initial(local)
+        let r = c
+        for (let i = 0; i < 80; i++) {
+            const next = zoomAt(r, 1.84, p, s, local)
+            assert.ok(
+                Math.abs(next.x - c.x + ((p.x - s.width / 2) / base(s)) * (1 / next.zoom - 1 / c.zoom)) < 1e-7
+            )
+            r = zoomAt(next, c.zoom, p, s, local)
+        }
+        assert.ok(Math.hypot(r.x - c.x, r.y - c.y) < 1e-7)
+        assert.equal(bounds({ ...r, zoom: 999 }, s, local).zoom, atlas(local).max)
+    }
+    assert.equal(wheelPixels(0.25, 0, 800), 0.25)
+    assert.equal(wheelPixels(-3, 1, 800), -54)
+    assert.equal(wheelPixels(1, 2, 800), 240)
+    for (const v of [null, {}, 'test', { x: NaN, y: 0, zoom: 1 }, { x: 0, y: 0, zoom: 0 }])
+        assert.equal(valid(v), false)
+})
+
+import { normalizeTable, packDay, roomsOf, courseTone } from '../src/schedule.ts'
+import { libraryInfo, mealTime, readDining } from '../src/campus.ts'
+import { edgeSpeed } from '../src/edge.ts'
+
+test('same teaching group and time merge only the weeks with matching rooms', () => {
+    const a = {
+        id: 'a',
+        lessonId: '101',
+        name: '大学物理B(上)',
+        teachers: ['甲', '乙'],
+        weekday: 1,
+        startUnit: 8,
+        endUnit: 9,
+        weeks: [1, 2, 2, 3],
+        room: 'H4106'
+    }
+    const b = { ...a, id: 'b', teachers: ['乙', '甲'], room: 'H2110', weeks: [2, 3, 4] }
+    const c = { ...a, id: 'c', teachers: ['丙'], room: 'H6302', weeks: [2] }
+    const source = { courses: [a, b, c] }
+    const copy = structuredClone(source)
+    const out = normalizeTable(source)
+    assert.deepEqual(
+        out.courses.map((row) => [row.id, row.room, row.weeks]),
+        [
+            ['a', 'H4106', [1]],
+            ['a', 'H4106 / H2110', [2, 3]],
+            ['b', 'H2110', [4]],
+            ['c', 'H6302', [2]]
+        ]
+    )
+    assert.deepEqual(source, copy)
+    assert.deepEqual(out, normalizeTable(out))
+    assert.deepEqual(
+        roomsOf(out.courses[1].room).map((v) => building(v).name),
+        ['第四教学楼', '第二教学楼']
+    )
+    assert.equal(building('H4505（机房）').name, '第四教学楼')
+    assert.deepEqual(normalizeTable({ courses: [] }).courses, [])
+})
+test('unrelated courses and slots stay separate even with equal titles', () => {
+    const a = {
+        id: 'a',
+        name: '物理',
+        teachers: [],
+        weekday: 1,
+        startUnit: 1,
+        endUnit: 2,
+        weeks: [1, 2],
+        room: 'H2110'
+    }
+    const out = normalizeTable({
+        courses: [a, { ...a, id: 'b' }, { ...a, id: 'c', weekday: 2 }, { ...a, id: 'd', lessonId: '2' }]
+    })
+    assert.equal(out.courses.length, 4)
+    assert.equal(courseTone(out.courses[0].name), courseTone(out.courses[3].name))
+})
+test('multi-period and overlapping classes render exactly once with independent lanes', () => {
+    const periods = [
+        [8, 9],
+        [8, 8],
+        [9, 10],
+        [9, 9],
+        [11, 13],
+        [14, 14]
+    ]
+    const day = periods.map(([startUnit, endUnit]) => ({ course: { startUnit, endUnit } }))
+    const blocks = packDay([...day, { event: {} }])
+    assert.equal(blocks.length, day.length)
+    assert.deepEqual(
+        blocks.map((x) => x.lanes),
+        [3, 3, 3, 3, 1, 1]
+    )
+    for (const a of blocks)
+        for (const b of blocks)
+            if (a !== b && a.to >= b.from && a.from <= b.to) assert.notEqual(a.lane, b.lane)
+    assert.deepEqual(packDay([]), [])
+})
+test('edge motion ramps inward, has no drift at rest, and caps diagonal speed', () => {
+    const box = { left: 325, top: 64, right: 1440, bottom: 900 }
+    assert.deepEqual(edgeSpeed(800, 550, box), { x: 0, y: 0 })
+    assert.ok(edgeSpeed(325, 500, box).x > edgeSpeed(339, 500, box).x)
+    assert.ok(edgeSpeed(1439, 500, box).x < 0)
+    assert.ok(edgeSpeed(800, 64, box).y > 0)
+    const v = edgeSpeed(1439, 899, box)
+    assert.ok(v.y < 0 && v.x < 0 && Math.hypot(v.x, v.y) <= 840)
+    assert.deepEqual(edgeSpeed(300, 200, { ...box, right: 350 }), { x: 0, y: 0 })
+})
+test('library names resolve per hall, unknown counts stay unknown and zero is meaningful', () => {
+    const items = [
+        { name: '理科馆', count: 316 },
+        { name: '文科馆', count: 0 },
+        { name: '医科馆B1', count: 120 },
+        { name: '医科馆1-6层', count: 369 }
+    ]
+    assert.equal(libraryInfo('邯郸校区', items).count, 316)
+    assert.equal(libraryInfo('理科图书馆', items).count, 316)
+    assert.equal(libraryInfo('文科图书馆', items).count, 0)
+    assert.equal(libraryInfo('枫林校区', items).count, 489)
+    assert.equal(libraryInfo('江湾校区', items).count, null)
+    assert.equal(libraryInfo('理科图书馆', [{ name: '邯郸校区', count: 36 }]).count, null)
+    assert.equal(
+        libraryInfo('邯郸校区', [
+            { name: '理图', count: null },
+            { name: '文图', count: 36 }
+        ]).count,
+        null
+    )
+    assert.equal(libraryInfo('光华楼', items), null)
+})
+test('dining data keeps current swipes and peaks separate, with no script execution', () => {
+    const meals = readDining(
+        '<script>throw 0; names=["旦苑一楼","北区二楼","南区一楼","旦苑咖啡厅"];current=[30,"50",0,10];peak=[70,82,64,53]</script>'
+    )
+    assert.deepEqual(
+        meals.map((x) => [x.hall, x.current, x.peak]),
+        [
+            ['旦苑', 30, 70],
+            ['北区食堂', 50, 82],
+            ['南区食堂', 0, 64]
+        ]
+    )
+    for (const invalid of [
+        '<script>["旦苑"],[fn()],[20]</script>',
+        '<script>["旦苑"],[0,2],[20]</script>',
+        '<input id="password">',
+        '<p>非就餐时段</p>',
+        ''
+    ])
+        assert.throws(() => readDining(invalid))
+    assert.equal(mealTime(390), '早餐时段')
+    assert.equal(mealTime(660), '午餐时段')
+    assert.equal(mealTime(1100), '晚餐时段')
+    assert.equal(mealTime(1170), '常规餐期外')
+})
+
+import { readableNotice } from '../src/notice.ts'
+import { titleIcon } from '../src/model.ts'
+const elem = (tag, children = []) => ({ type: 'element', tag, children })
+const txt = (text) => ({ type: 'text', text })
+test('reflow PDF-style Chinese lines once without altering the source or losing paragraphs', () => {
+    const title = '复旦大学2027年项目报名办法'
+    const content = [
+        '复旦大学 2027 年项目',
+        '报名办法',
+        '本次测试旨在检查原始文稿在多个窄行之间换行的段落能否',
+        '在调整窗口宽度时连续排版。',
+        '一、申请条件',
+        '（1）第一条的说明应当完整显示，需要保证中文排版不折',
+        '断段落，也不改动正文的内容。',
+        '（2）第二条不能与上一条的正文段落连接。'
+    ].join('\n')
+    const sample = {
+        content,
+        body: [elem('p', [txt('　')]), elem('div'), txt('\n'), elem('p'), elem('pre', [txt(content)])]
+    }
+    const initial = structuredClone(sample)
+    const res = readableNotice(sample, title)
+    assert.equal(res.body[0].tag, 'p')
+    assert.equal(res.body[1].tag, 'h3')
+    assert.equal(res.body.length, 4)
+    assert.equal(
+        (title + res.body.map((n) => n.children[0].text).join('')).replace(/\s/g, ''),
+        content.replace(/\s/g, '')
+    )
+    assert.deepEqual(sample, initial)
+})
+test('notice formatting respects tables, rich images, code, and non-identical headings', () => {
+    const table = elem('table', [elem('tr', [elem('td', [txt('A')])])])
+    const img = { type: 'image', url: 'https://example.invalid/1.png' }
+    const title = '学术活动报名须知'
+    const rich = { body: [elem('h2', [txt(title)]), elem('p'), table, img], content: title }
+    assert.deepEqual(readableNotice(rich, title).body, [table, img])
+    assert.equal(readableNotice(rich, title + '公示'), rich)
+    for (const t of ['name\tcolumn\tvalue\n1\t2\t3', 'const a = () => {}', '春夜\n细雨\n灯光']) {
+        const code = { body: [elem('pre', [txt(t)])], content: t }
+        assert.equal(readableNotice(code, title), code)
+    }
+})
+test('wide edge activation supports common desktop sizes and does not drift in the middle', () => {
+    const bounds = { left: 330, top: 65, right: 1440, bottom: 900 }
+    assert.ok(edgeSpeed(1380, 340, bounds).x < -150)
+    assert.ok(edgeSpeed(390, 300, bounds).x > 150)
+    assert.ok(edgeSpeed(800, 125, bounds).y > 150)
+    assert.ok(edgeSpeed(800, 840, bounds).y < -150)
+    assert.deepEqual(edgeSpeed(500, 600, bounds), { x: 0, y: 0 })
+    assert.deepEqual(edgeSpeed(300, 200, { left: 250, top: 65, right: 350, bottom: 420 }), { x: 0, y: 0 })
+})
+test('common course and activity symbols are distinct and meaningful', () => {
+    const names = [
+        '高等数学',
+        '大学物理',
+        '分析化学',
+        '物理实验',
+        '程序设计',
+        '排球（一）',
+        '大学英语',
+        '生物学',
+        '现代文学',
+        '历史',
+        '道德与法治',
+        '音乐欣赏',
+        '小组例会',
+        '学术讲座',
+        '线代考试',
+        '提醒'
+    ]
+    assert.equal(new Set(names.map(titleIcon)).size, names.length)
+    assert.equal(titleIcon('未知课程'), 'course')
+})
+
+import { panelSize, placePanel, panelAnchor, workArea } from '../src/floating.ts'
+import { roadByName, roadLabels, streets, paths, roadAt } from '../src/roads.ts'
+
+test('moving and shrinking the application cannot strand a panel or its controls', () => {
+    for (const [w, h] of [
+        [360, 480],
+        [395, 620],
+        [1000, 700],
+        [1440, 900],
+        [2560, 1440]
+    ]) {
+        const area = workArea(w, h, 65)
+        for (const mode of ['regular', 'column', 'short']) {
+            const s = panelSize(area, mode)
+            assert.ok(s.width > 0 && s.width < w && s.height > 0 && s.height < h - 65)
+            for (const [x, y] of [
+                [0, 0],
+                [0, 9999],
+                [10000, 10000],
+                [-300, -200],
+                [178, 236]
+            ]) {
+                const pos = panelAnchor(area, s.width, s.height, x, y)
+                const dest = placePanel(area, s.width, s.height, pos)
+                assert.equal(dest.left, Math.min(Math.max(0, x), w - s.width))
+                assert.equal(dest.top, Math.min(Math.max(65, y), h - s.height))
+                const next = workArea(360, 480, 65),
+                    small = panelSize(next, mode)
+                const resized = placePanel(next, small.width, small.height, pos)
+                assert.ok(
+                    resized.left >= 0 &&
+                        resized.top >= 65 &&
+                        resized.left + small.width <= 360 &&
+                        resized.top + small.height <= 480
+                )
+                assert.deepEqual(placePanel(area, s.width, s.height, pos), dest)
+            }
+        }
+    }
+})
+test('campus road queries are independent of course-building matches', () => {
+    assert.equal(streets.length, 12)
+    assert.equal(findPlaces('', '校内道路').length, 12)
+    assert.ok(paths.split('M').length > 100)
+    assert.equal(findPlaces('光华大道')[0].name, '光华大道')
+    assert.equal(findPlaces('本北高速')[0].name, '本部北区通道')
+    assert.equal(building('光华大道 第三教学楼').name, '第三教学楼')
+    for (const road of streets) {
+        assert.equal(findPlaces(road.name, '校内道路')[0].name, road.name)
+        assert.ok(road.near.length >= 1 && road.near.every((name) => locations.some((p) => p.name === name)))
+        assert.match(road.line, /^M/)
+        assert.ok(!/NaN|Infinity/.test(road.line))
+        const [left, top, right, bottom] = road.bounds
+        assert.ok(road.placements.every(([x, y]) => x >= left && x <= right && y >= top && y <= bottom))
+    }
+})
+test('road labels gain detail at larger scales and avoid pins, with a selected-road fallback', () => {
+    const low = roadLabels(0.5, [], '')
+    const full = roadLabels(2.5, [], '')
+    assert.equal(low.length, 0)
+    assert.equal(full.length, streets.length)
+    assert.ok(full.every((l) => roadByName.has(l.name)))
+    const mid = roadLabels(
+        1,
+        locations.filter((p) => p.name === '光华楼'),
+        ''
+    )
+    assert.ok(mid.length > 0 && mid.length < full.length)
+    assert.ok(roadLabels(0.5, locations, '日月路').some((l) => l.name === '日月路'))
+})
+
+test('clicking the course of a named street follows its polyline, not the nearest parallel road', () => {
+    for (const r of streets) {
+        assert.ok(
+            r.placements.some(([x, y]) => roadAt(x, y, 2)?.name === r.name),
+            r.name
+        )
+        assert.equal(roadAt(r.x, r.y, 0.4), undefined)
+    }
+    assert.equal(roadAt(-300, -250, 1), undefined)
+})

@@ -1,0 +1,166 @@
+/* Bound the physical texture to its real tile. Long reports must never
+   scale a single strip of pixels over the whole scroll height. */
+.tn-content:has(> .notice-detail) {
+    background: #111d21;
+    padding: 8px;
+    scroll-padding-block: 1em;
+    container-type: inline-size;
+}
+.tn-content .notices-page.notice-detail {
+    --head: clamp(38px, 9cqi, 72px);
+    --foot: clamp(52px, 13cqi, 100px);
+    width: 100%;
+    max-width: 840px;
+    min-width: 0;
+    padding: var(--head) 9.6% var(--foot);
+    background:
+        url('/media/t-event_report_top_win.png') center top/100% var(--head) no-repeat,
+        url('/media/t-event_report_bottom_win.png') center bottom/100% var(--foot) no-repeat,
+        url('/media/t-event_report_tileable_midsection.png') center top/100% auto repeat-y;
+    box-shadow: none;
+    line-break: strict;
+    font-size: 16px;
+    word-break: normal;
+    overflow-wrap: anywhere;
+    font-kerning: normal;
+}
+.tn-content .notice-detail h1 {
+    margin: 10px 0 12px;
+    font-size: clamp(17px, 3.2cqi, 23px);
+    line-height: 1.53;
+    text-wrap: balance;
+    word-break: auto-phrase;
+    color: #282722;
+    letter-spacing: 0.01em;
+}
+.tn-content .notice-detail > .text-button {
+    font: 13px/1.5 var(--font-family-sans);
+    color: #77442d;
+    padding: 1px 0;
+    min-height: 24px;
+}
+.tn-content .notice-detail .notice-meta {
+    font: 13px/1.5 var(--font-family-sans);
+    margin: 0 0 12px;
+    padding: 7px 0;
+    gap: 5px 10px;
+    color: #514936;
+    border-block: 1px solid #ad9e8566;
+}
+.tn-content .notice-detail .notice-meta time {
+    font-variant-numeric: tabular-nums;
+    color: #713628;
+}
+.tn-content .notice-detail .notice-meta > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.tn-content .notice-detail .notice-meta :where(button, select) {
+    min-height: 28px;
+    font-size: 13px;
+}
+.tn-content .notice-detail .notice-summary {
+    background: #ece3cf;
+    border: 1px solid #b6a276;
+    color: #493b2b;
+}
+.tn-content .notice-detail .notice-summary-button {
+    background: #ded6c4;
+    width: 30px;
+    min-width: 30px;
+    height: 30px;
+}
+.tn-content .notice-detail .notice-relevance-menu {
+    color: #2d241b;
+}
+.tn-content .notice-detail :where(a, button) {
+    color: #64412e;
+}
+.tn-content .notice-detail .notice-body {
+    color: #252624;
+    font:
+        400 16px/1.85 'Noto Serif SC',
+        'SimSun',
+        serif;
+    margin: 0;
+    overflow-wrap: anywhere;
+    text-align: start;
+}
+.tn-content .notice-body--rich :where(p, ul, ol, blockquote, figure, pre) {
+    margin-block: 0 0.68em;
+}
+.tn-content .notice-detail .notice-body > :first-child {
+    margin-block-start: 0;
+}
+.tn-content .notice-body--rich :where(h2, h3, h4) {
+    font:
+        700 1.04em/1.6 'Noto Serif SC',
+        'SimSun',
+        serif;
+    color: #653826;
+    margin: 1em 0 0.35em;
+    break-after: avoid;
+}
+.tn-content .notice-body--rich :where(p, div):empty {
+    display: none;
+}
+.tn-content .notice-body--rich :where(img, figure, pre, .notice-table-scroll) {
+    max-width: 100%;
+}
+.tn-content .notice-body--rich p {
+    text-wrap: pretty;
+}
+.tn-content .notice-body--rich .notice-table-scroll {
+    overscroll-behavior-inline: contain;
+}
+.tn-content .notice-detail .tn-paper-settings {
+    font: 12px/1.4 var(--font-family-sans);
+    position: absolute;
+    top: var(--head);
+    right: 9.6%;
+    margin: 0;
+}
+.tn-paper-settings button {
+    border: 1px solid #82644378;
+    padding: 3px 6px;
+    background: #e4d9c8;
+    color: #633325;
+    border-radius: 1px;
+}
+.tn-paper-settings button:hover,
+.tn-paper-settings button[aria-pressed='true'] {
+    background: #d8c5a3;
+    border-color: #885236;
+}
+@container (max-width:540px) {
+    .tn-content .notice-detail .notice-meta {
+        font-size: 12px;
+        gap: 6px;
+    }
+    .tn-content .notice-detail .notice-meta > .notice-relevance-select {
+        margin-left: 0;
+    }
+    .tn-content .notice-detail .notice-body {
+        font-size: 15px;
+    }
+    .tn-content .notice-detail .tn-paper-settings {
+        right: 9.6%;
+    }
+    .tn-content .notice-detail .notice-meta > span {
+        flex: 1 1 calc(100% - 110px);
+    }
+    .tn-content .notice-detail h1 {
+        letter-spacing: 0;
+        text-wrap: balance;
+    }
+}
+
+.tn-content .notice-detail .tn-title-word {
+    display: inline-block;
+    max-width: 100%;
+    vertical-align: baseline;
+    overflow-wrap: anywhere;
+}
+.tn-content .notice-detail h1 {
+    text-wrap: balance;
+}

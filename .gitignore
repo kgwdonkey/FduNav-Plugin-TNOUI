@@ -1,0 +1,14 @@
+node_modules/
+dist/
+artifacts/
+*.zip
+*.tsbuildinfo
+*.log
+.env
+.env.*
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+/预览.html
+/验收记录.md

@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.jpg binary
+*.png binary
+*.woff binary
+LICENSE -text whitespace=cr-at-eol
+public/*OFL.txt -text whitespace=-blank-at-eol

@@ -1,0 +1,479 @@
+/* The desktop owns the top strip. Every map panel uses the same frame and
+   one coordinate system below it. Sizes are set by Window.tsx. */
+.tn-app .tn-panel.tn-floating {
+    position: absolute;
+    right: auto;
+    bottom: auto;
+    box-sizing: border-box;
+    min-height: 0;
+    min-width: 0;
+    max-width: 100%;
+    display: flex;
+    flex-direction: column;
+    z-index: 12;
+    overflow: hidden;
+    background: #08161b;
+    color: #d1dfdb;
+    border: 1px solid color-mix(in srgb, var(--channel) 42%, #243137);
+    border-radius: 2px;
+    box-shadow:
+        0 0 0 2px #04090c,
+        0 9px 28px #02080c9c,
+        inset 0 0 0 2px #192629;
+    isolation: isolate;
+    transition: none;
+    animation: tn-fade 0.44s ease-out;
+}
+.tn-app .tn-panel.tn-floating[data-full='true'] {
+    border: 0;
+    box-shadow: none;
+    border-radius: 0;
+}
+.tn-app.with-slot .tn-panel.tn-floating {
+    animation: none;
+}
+.tn-app .tn-floating .tn-heading {
+    flex: none;
+    min-height: 40px;
+    height: 40px;
+    gap: 7px;
+    padding: 4px 6px 4px 10px;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    background: linear-gradient(
+        100deg,
+        color-mix(in srgb, var(--channel) 11%, #09171b),
+        #102229 80%,
+        #09151b
+    );
+    border: 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--channel) 36%, #102025);
+}
+.tn-app .tn-floating[data-full='true'] .tn-heading {
+    cursor: default;
+}
+.tn-app .tn-floating[data-dragging] .tn-heading {
+    cursor: grabbing;
+}
+.tn-app .tn-floating[data-dragging] {
+    border-color: var(--channel);
+    box-shadow:
+        0 0 0 2px #04090c,
+        0 9px 32px #02080ccc;
+}
+.tn-app .tn-floating .tn-heading:before {
+    display: none;
+}
+.tn-app .tn-floating .tn-grabber {
+    display: grid;
+    place-items: center;
+    color: var(--channel);
+    flex: none;
+    width: 18px;
+    height: 26px;
+    opacity: 0.9;
+}
+.tn-app .tn-floating[data-full='true'] .tn-grabber {
+    opacity: 0.55;
+}
+.tn-app .tn-floating .tn-grabber .icon {
+    height: 19px;
+    width: 19px;
+    pointer-events: none;
+}
+.tn-app .tn-floating .tn-heading strong {
+    flex: 0 1 auto;
+    font-size: 16px;
+    letter-spacing: 0.03em;
+    line-height: 23px;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.tn-app .tn-floating .tn-bar-space {
+    flex: 1;
+    min-width: 8px;
+    height: 9px;
+    border-block: 1px solid color-mix(in srgb, var(--channel) 16%, #14252b);
+    box-shadow: inset 0 -3px #102027;
+}
+.tn-app .tn-floating .tn-heading .tn-layout {
+    flex: 0 1 auto;
+    max-width: min(150px, 55%);
+    width: auto;
+    border: 0;
+    background: transparent;
+    color: var(--channel);
+    font-size: 16px;
+    padding-inline: 0;
+    min-height: 28px;
+    box-shadow: none;
+}
+.tn-app .tn-floating .tn-heading .tn-layout option {
+    background: #0a1a20;
+    color: #e1efed;
+}
+.tn-app .tn-floating .tn-heading .tn-layout:hover {
+    color: var(--gold);
+}
+.tn-app .tn-floating .tn-heading > small {
+    color: var(--gold);
+    white-space: nowrap;
+    margin-right: 6px;
+}
+.tn-app .tn-floating .tn-heading > button {
+    flex: none;
+    cursor: pointer;
+    white-space: nowrap;
+    min-height: 27px;
+    height: 27px;
+    line-height: 1;
+    padding: 2px 8px;
+}
+.tn-app .tn-floating .tn-heading > button:is(.tn-fit, .tn-dismiss) {
+    display: inline-grid;
+    place-items: center;
+    box-sizing: border-box;
+    flex: none;
+    height: 27px;
+    width: 30px;
+    min-height: 27px;
+    padding: 0;
+    border: 1px solid #456b70;
+    background: #091a20;
+    box-shadow: inset 0 0 0 1px #040e12;
+    color: #8adde0;
+}
+.tn-app .tn-floating .tn-heading > button.tn-dismiss {
+    border-color: #85554e;
+    color: #ffa594;
+    background: #21191b;
+}
+.tn-app .tn-floating .tn-heading > button:is(.tn-fit, .tn-dismiss) .icon {
+    width: 16px;
+    height: 16px;
+    stroke-width: 2.1;
+    pointer-events: none;
+}
+.tn-app .tn-floating .tn-heading > button.tn-fit:hover {
+    background: #205258;
+    color: white;
+    border-color: var(--cyan);
+}
+.tn-app .tn-floating .tn-heading > button.tn-dismiss:hover {
+    background: #833c35;
+    color: white;
+    border-color: var(--coral);
+}
+.tn-floating .tn-content,
+.tn-floating > .tn-desk-body,
+.tn-floating > .tn-policies,
+.tn-floating > .tn-compact,
+.tn-floating > .tn-week,
+.tn-floating > .tn-a-body {
+    min-height: 0;
+    overscroll-behavior: contain;
+}
+.tn-app .tn-floating .tn-place-body {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+.tn-app .tn-floating.tn-place .tn-heading strong {
+    color: var(--cyan);
+}
+.tn-app .tn-floating .tn-results {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+}
+.tn-app .tn-floating .tn-filters {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.tn-app .tn-floating .tn-filter-road {
+    grid-column: 1/-1;
+}
+.tn-app .tn-floating .tn-filters button {
+    min-width: 0;
+}
+.tn-app .tn-floating.side-week > .tn-week,
+.tn-app .tn-floating .tn-compact {
+    flex: 1;
+}
+.tn-app .tn-floating[data-full='true'] .tn-place-body {
+    align-self: center;
+    margin: 24px auto;
+    width: min(860px, 92%);
+    flex: 1;
+    padding: 24px;
+    background: linear-gradient(120deg, #0f2226, #0a171b);
+}
+.tn-app .tn-floating[data-full='true'].tn-lookup > :is(.tn-filters, .tn-results, input) {
+    width: min(860px, 94%);
+    margin-inline: auto;
+}
+.tn-app .tn-floating[data-full='true'] .tn-card-service {
+    max-width: 830px;
+    margin: 20px auto;
+    padding: 20px;
+}
+.tn-app .tn-floating[data-full='true'] .tn-compact {
+    width: min(950px, 100%);
+    margin: auto;
+}
+.tn-app .tn-floating[data-full='true'] .tn-inset svg {
+    max-height: 40vh;
+}
+.tn-floating .tn-a-body {
+    overflow: auto;
+}
+.tn-app .tn-floating .tn-heading button:focus-visible {
+    outline: 1px solid var(--gold);
+    outline-offset: 1px;
+}
+@media (min-width: 860px) {
+    .tn-app .tn-floating[data-full='true'] .tn-a-body {
+        display: grid;
+        grid-template-columns: minmax(350px, 38%) 1fr;
+        grid-template-rows: auto 1fr;
+        gap: 8px 14px;
+        align-items: start;
+        align-content: start;
+        padding: 14px;
+        overflow: auto;
+    }
+    .tn-app .tn-floating[data-full='true'] .tn-a-body .tn-policies {
+        grid-column: 2;
+        grid-row: 1/3;
+        overflow: visible;
+    }
+    .tn-app .tn-floating[data-full='true'] .tn-a-body .tn-profile {
+        grid-template-rows: 76px 86px 56px 161px;
+    }
+    .tn-app .tn-floating[data-full='true'] .tn-a-body .tn-switches {
+        grid-column: 1;
+        grid-row: 2;
+    }
+    .tn-app .tn-floating[data-full='true'] > .tn-desk-body {
+        column-count: 2;
+        column-gap: 22px;
+        padding: 12px 17px;
+        column-fill: balance;
+    }
+    .tn-app .tn-floating[data-full='true'] > .tn-desk-body > * {
+        break-inside: avoid;
+    }
+}
+@media (max-height: 780px) {
+    .tn-app .tn-floating .tn-a-body {
+        display: block;
+        overflow: auto;
+        height: auto;
+    }
+    .tn-app .tn-floating .tn-a-body .tn-policies {
+        overflow: visible;
+    }
+}
+@media (max-width: 670px) {
+    .tn-app .tn-floating .tn-heading {
+        height: 36px;
+        min-height: 36px;
+        padding: 3px 5px;
+        gap: 4px;
+    }
+    .tn-app .tn-floating .tn-heading strong,
+    .tn-app .tn-floating .tn-heading .tn-layout {
+        font-size: 14px;
+    }
+    .tn-app .tn-floating .tn-heading > button:not(.tn-fit):not(.tn-dismiss) {
+        font-size: 12px;
+        min-height: 25px;
+        padding-inline: 5px;
+    }
+    .tn-app .tn-floating .tn-heading > button:is(.tn-fit, .tn-dismiss) {
+        width: 27px;
+        height: 25px;
+        min-height: 25px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .tn-app .tn-panel.tn-floating {
+        animation: none !important;
+    }
+}
+
+.tn-streets {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: top left;
+    pointer-events: none;
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.tn-streets path {
+    stroke: #efce87a1;
+    stroke-width: 2.3;
+}
+.tn-streets path[data-level='1'],
+.tn-streets path[data-level='2'] {
+    stroke: #d9c29ab0;
+    stroke-width: 1.6;
+}
+.tn-streets .tn-lanes {
+    stroke: #becec66e;
+    stroke-width: 1;
+}
+.tn-streets .tn-road-active {
+    stroke: #f9df82;
+    stroke-width: 3;
+}
+.tn-streets .tn-road-case {
+    stroke: #472814;
+    stroke-width: 5;
+}
+.tn-streets .tn-road-over {
+    stroke: #86f0d9;
+    stroke-width: 3;
+}
+.tn-app .tn-road-name {
+    position: absolute;
+    z-index: 1;
+    padding: 1px 4px 2px;
+    border: 0;
+    background: #141c27a8;
+    border-radius: 1px;
+    line-height: 16px;
+    white-space: nowrap;
+    color: #f5d8a2;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    cursor: pointer;
+    text-shadow: 1px 1px 2px #020608;
+}
+.tn-app .tn-road-name:is(:hover, [aria-pressed='true'], :focus-visible) {
+    color: var(--gold);
+    outline: 1px solid currentColor;
+    background: #091a21;
+}
+.tn-geography[data-background='true'] .tn-road-name {
+    pointer-events: none;
+}
+.tn-app .tn-geography .tn-pin {
+    z-index: 2;
+}
+.tn-app .tn-geography .tn-pin[data-mark='true'],
+.tn-app .tn-geography .tn-pin:hover {
+    z-index: 3;
+}
+.tn-road-near {
+    margin: 14px 0 8px;
+    padding: 10px;
+    background: #0a1c20;
+    border: 1px solid #366264;
+}
+.tn-road-near b {
+    color: var(--amber);
+}
+.tn-road-near > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin: 8px 0;
+}
+.tn-app .tn-road-near button {
+    color: var(--aqua);
+    font-size: 13px;
+    border: 1px solid #387772;
+    background: #10272d;
+    line-height: 1.45;
+    padding: 4px 7px;
+}
+.tn-app .tn-road-near button:hover {
+    border-color: var(--gold);
+    color: var(--gold);
+}
+.tn-road-near small {
+    font-size: 12px;
+    color: var(--dim);
+}
+.tn-app .tn-floating .tn-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Anchor lesson details in the current panel, independent of the main
+   window's height. The calendar grid keeps its own two-axis scroll area. */
+.tn-floating:is(.side-week, .route-week) {
+    container-type: inline-size;
+    container-name: schedule;
+}
+.tn-app .tn-floating.route-week .tn-content {
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+}
+.tn-app .tn-floating.route-week .tn-week {
+    flex: 1 1 0;
+}
+.tn-app .tn-floating .tn-weekscroll {
+    max-height: max(150px, calc(var(--panel-height) - 212px));
+}
+@media (min-width: 1131px) {
+    .tn-app .tn-floating .tn-week aside {
+        max-height: max(150px, calc(var(--panel-height) - 212px));
+    }
+}
+.tn-app .tn-floating .tn-week .tn-selected {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    min-height: 40px;
+    background: #071518;
+    box-shadow: 0 -5px 12px #02090d90;
+}
+@container schedule (max-width:1100px) {
+    .tn-week {
+        --lane-min: 87px;
+        --free-day: 61px;
+    }
+    .tn-app .tn-week .tn-class {
+        padding-inline: 4px;
+        font-size: 12px;
+        line-height: 1.38;
+    }
+    .tn-app .tn-week .tn-day {
+        font-size: 12px;
+    }
+    .tn-app .tn-week .tn-weeklayout {
+        grid-template-columns: minmax(0, 1fr) 164px;
+        gap: 9px;
+    }
+}
+@container schedule (max-width:955px) {
+    .tn-app .tn-week .tn-weeklayout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .tn-app .tn-floating .tn-week aside {
+        max-height: none;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        border-left: none;
+        padding: 6px 0;
+        gap: 4px 12px;
+    }
+    .tn-app .tn-week aside :is(h3, .tn-bars, .tn-wpie) {
+        grid-column: 1/-1;
+    }
+    .tn-app .tn-week .tn-weekscroll {
+        max-height: max(154px, calc(var(--panel-height) - 213px));
+    }
+}
+@container schedule (max-width:560px) {
+    .tn-app .tn-floating .tn-week aside {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
