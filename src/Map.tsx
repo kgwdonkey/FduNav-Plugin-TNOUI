@@ -9,6 +9,8 @@ import {
     type Site,
     type View
 } from './atlas'
+import { LayerPanel, type useMapLayers } from './MapLayers'
+import { labelOn, layerOf, togglePoint } from './layers'
 import { BusIcon } from './ShuttlePanel'
 import { stopByName } from './stops'
 import { nearestDeparture, routeQuery } from './shuttle'
@@ -55,6 +57,9 @@ interface MapProps extends BoardProps {
     cameras: Cameras
     save: (mode: keyof Cameras, c: Camera) => void
     labels: boolean
+    layerOpen: boolean
+    showMapLayers: (open: boolean) => void
+    layerControls: ReturnType<typeof useMapLayers>
     toggleLabels: () => void
     searchOpen: boolean
     search: (v: boolean) => void
@@ -201,6 +206,12 @@ export function CampusMap(props: MapProps) {
         searchOpen,
         search
     } = props
+    const {
+        layerOpen,
+        showMapLayers,
+        layerControls: { layers, change }
+    } = props
+    const flags = layers.flags
     const site = nav.site,
         survey = maps[site],
         air = props.air && detail
@@ -239,8 +250,8 @@ export function CampusMap(props: MapProps) {
     const beforeGates = useRef<{ site: Site; camera: Camera } | null>(null)
     const gates = gateMode && detail
     useEffect(() => {
-        if (!detail || (selected && !byName.get(selected)?.gate) || !labels) setGateMode(false)
-    }, [detail, selected, labels])
+        if (!detail || (selected && !byName.get(selected)?.gate) || !labels || layerOpen) setGateMode(false)
+    }, [detail, selected, labels, layerOpen])
     function toggleGates() {
         if (gates) {
             setGateMode(false)
@@ -504,6 +515,15 @@ export function CampusMap(props: MapProps) {
         persist()
     }
     const schedule = useMemo(() => indexMapAgenda(data.items, detail), [detail, data.items])
+    const pinsInfo = useMemo(() => {
+        const badges = new Map<string, NonNullable<ReturnType<typeof placeBadge>>>()
+        for (const p of pins) {
+            if (p.kind === '校车站' ? !flags.departures : !flags.readings) continue
+            const badge = placeBadge(p.name, data)
+            if (badge) badges.set(p.name, badge)
+        }
+        return badges
+    }, [pins, flags, data.library, data.dining, data.minute, data.shuttle.table])
     // Read fixed controls only when layout changes, never on each drag frame.
     const [obstacles, setObstacles] = useState<DOMRect[]>([])
     useLayoutEffect(() => {
@@ -530,31 +550,34 @@ export function CampusMap(props: MapProps) {
         function rank(p: Place) {
             return p.name === target
                 ? -3
-                : schedule.has(p.name)
-                  ? -2.5
-                  : p.kind === '校车站'
-                    ? -1.5
-                    : p.gate
-                      ? gates
-                          ? -1.4
-                          : 8
-                      : [
-                              '理科图书馆',
-                              '文科图书馆',
-                              '江湾图书馆',
-                              '枫林康泉图书馆',
-                              '张江图书馆',
-                              ...halls
-                          ].includes(p.name)
-                        ? -2
-                        : priority(p)
+                : layers.individual[p.name] === true
+                  ? -2.6
+                  : flags.agenda && schedule.has(p.name)
+                    ? -2.5
+                    : p.kind === '校车站'
+                      ? -1.5
+                      : p.gate
+                        ? gates
+                            ? -1.4
+                            : 8
+                        : [
+                                '理科图书馆',
+                                '文科图书馆',
+                                '江湾图书馆',
+                                '枫林康泉图书馆',
+                                '张江图书馆',
+                                ...halls
+                            ].includes(p.name)
+                          ? -2
+                          : priority(p)
         }
         const result: MapPin[] = []
         // Do not place labels from buildings behind the high-rise on its facade.
         const tower = air && site === 'handan' ? footprint(byName.get('光华楼')!, true) : null
         for (const p of sorted) {
             const r = rank(p)
-            if ((gates && !p.gate) || (!labels && detail && p.name !== selected)) continue
+            if (gates ? !p.gate : p.name !== selected && (!labelOn(p, layers) || (!labels && detail)))
+                continue
             if (
                 detail &&
                 r >= 0 &&
@@ -564,8 +587,8 @@ export function CampusMap(props: MapProps) {
                     (r >= 15 && k < 0.68))
             )
                 continue
-            const count = detail && !gates ? (schedule.get(p.name)?.length ?? 0) : 0
-            const badgeSize = count ? agendaSize(count, !!placeBadge(p.name, data)) : null
+            const count = detail && !gates && flags.agenda ? (schedule.get(p.name)?.length ?? 0) : 0
+            const badgeSize = count ? agendaSize(count, pinsInfo.has(p.name)) : null
             const x = p.x * k,
                 y = (p.y - roofY(p, air)) * ky,
                 w = Math.max(
@@ -583,11 +606,18 @@ export function CampusMap(props: MapProps) {
                 continue
             const room = (l: number, width: number, height: number, top = y) =>
                 !taken.some((b) => l < b.x + b.w && b.x < l + width && top < b.y + b.h && b.y < top + height)
-            const west = p.name === '理科图书馆' || p.name === '枫林西8号楼西南校车站'
+            const west =
+                p.name === '理科图书馆' ||
+                p.name === '枫林西8号楼西南校车站' ||
+                p.name === '江湾智华楼' ||
+                (p.site === 'jiangwan' &&
+                    p.name.includes('教师公寓') &&
+                    Number(p.label?.match(/\d+/)?.[0]) % 2 === 0)
             let left = west ? x - w + 20 : x
             let align: Place['align'] = west ? 'left' : 'right'
-            if (badgeSize) {
-                // Give scheduled buildings first choice of a label slot on either side.
+            const forced = layers.individual[p.name] === true
+            if (badgeSize || forced || (p.kind === '校车站' && !room(left, w, h))) {
+                // Keep the times and nearby boarding information readable on either side.
                 // A leader ties tightly spaced buildings to their labels at low zoom.
                 const anchorX = x + originX,
                     anchorY = y + originY
@@ -613,6 +643,8 @@ export function CampusMap(props: MapProps) {
                     )
                 }
                 const moves = [0]
+                for (const b of taken)
+                    if (b.x < x + w && b.x + b.w > x - w) moves.push(b.y + b.h + 4 - y, b.y - h - 4 - y)
                 if (onScreen) {
                     moves.push(15 - anchorY, size.height - h + 9 - anchorY)
                     for (const b of obstacles) moves.push(b.top - h + 6 - anchorY, b.bottom + 18 - anchorY)
@@ -645,7 +677,10 @@ export function CampusMap(props: MapProps) {
                 continue
             }
             if (detail && p.name !== target && !room(left, w, h)) {
-                if ((p.gate || p.kind === '校车站') && room(west ? x : x - w + 20, w, h)) {
+                if (
+                    (p.gate || p.kind === '校车站' || (p.site === 'jiangwan' && p.kind === '宿舍')) &&
+                    room(west ? x : x - w + 20, w, h)
+                ) {
                     left = west ? x : x - w + 20
                     align = west ? 'right' : 'left'
                 } else if ((gates && p.gate) || p.kind === '校车站') {
@@ -669,8 +704,9 @@ export function CampusMap(props: MapProps) {
         labels,
         selected,
         gates,
-        data.library,
-        data.dining,
+        layers,
+        flags,
+        pinsInfo,
         originX,
         originY,
         size,
@@ -836,6 +872,7 @@ export function CampusMap(props: MapProps) {
                             k={k}
                             pins={names}
                             labels={labels}
+                            layers={layers}
                             selected={selected}
                             hover={under?.name}
                             enabled={props.showTools}
@@ -849,6 +886,7 @@ export function CampusMap(props: MapProps) {
                     {outline(picked)}
                     {under !== picked && hint && outline(under, true)}
                     {labels &&
+                        flags.zones &&
                         !gates &&
                         (!detail || k < 1.6) &&
                         (detail ? (site === 'handan' ? grounds : []) : districts).map(
@@ -878,8 +916,8 @@ export function CampusMap(props: MapProps) {
                         )
                             return null
                         const group = schedule.get(p.name) ?? []
-                        const info = placeBadge(p.name, data)
-                        const times = !gates && group.length > 0 && (detail || !info)
+                        const info = pinsInfo.get(p.name)
+                        const times = flags.agenda && !gates && group.length > 0 && (detail || !info)
                         const marked = p.name === target
                         const isBus = p.kind === '校车站'
                         const tag = doorLabels?.get(p.name)
@@ -893,6 +931,8 @@ export function CampusMap(props: MapProps) {
                                 data-mark={marked}
                                 data-kind={p.kind}
                                 data-gate={p.gate || undefined}
+                                data-category={layerOf(p)}
+                                data-project={p.phase ? true : undefined}
                                 data-align={gates ? (tag ? 'right' : 'compact') : p.align}
                                 title={p.gate || isBus ? p.name + ' · ' + p.address : undefined}
                                 aria-label={p.name}
@@ -922,7 +962,9 @@ export function CampusMap(props: MapProps) {
                                     </svg>
                                 )}
                                 <i>
-                                    {p.gate ? (
+                                    {p.phase ? (
+                                        '◇'
+                                    ) : p.gate ? (
                                         <GateIcon />
                                     ) : isBus ? (
                                         <BusIcon />
@@ -961,9 +1003,14 @@ export function CampusMap(props: MapProps) {
                     })}
                 </div>
             </div>
-            {visible && !props.covered && detail && props.showTools && !searchOpen && !picked && (
-                <MapKey site={site} air={air} k={k} />
-            )}
+            {visible &&
+                !props.covered &&
+                detail &&
+                props.showTools &&
+                !searchOpen &&
+                !picked &&
+                flags.scale &&
+                !layerOpen && <MapKey site={site} air={air} k={k} />}
 
             {visible && !props.covered && props.showTools && hint && !searchOpen && (
                 <div
@@ -975,6 +1022,7 @@ export function CampusMap(props: MapProps) {
                     }}
                 >
                     <b>{hint.p.name}</b>
+                    {hint.p.phase && <p className="tn-phase">{hint.p.phase}</p>}
                     <p>
                         {hint.p.zone}　·　{hint.p.kind}
                     </p>
@@ -993,6 +1041,8 @@ export function CampusMap(props: MapProps) {
                         isBus={!!activeStop}
                         gates={gates}
                         toggleGates={toggleGates}
+                        layerOpen={layerOpen}
+                        onLayers={() => showMapLayers(!layerOpen)}
                         fit={() => reset(true)}
                     />
                     <button className="tn-map-toggle" aria-label="切换地图" onClick={() => onDetail(!detail)}>
@@ -1021,6 +1071,9 @@ export function CampusMap(props: MapProps) {
                     <Key title="仪表盘组件" icon="panel" act={() => nav.go('desk')} />
                     <small>© OSM · DataV</small>
                 </div>
+            )}
+            {visible && props.showTools && layerOpen && (
+                <LayerPanel site={site} value={layers} change={change} close={() => showMapLayers(false)} />
             )}
             {visible && props.showTools && searchOpen && <PlaceSearch nav={nav} search={search} />}
             {visible && props.showPlace && picked && !searchOpen && (
@@ -1060,6 +1113,18 @@ export function CampusMap(props: MapProps) {
                         <div className="tn-switches">
                             <button onClick={() => nav.locate(picked.name, !picked.id)}>居中定位</button>
                             {picked.id && <button onClick={() => nav.enter(picked.id!)}>进入校区</button>}
+                            <button
+                                onClick={() => {
+                                    const hiding = labelOn(picked, layers)
+                                    change(togglePoint(layers, picked))
+                                    if (hiding) {
+                                        setGateMode(false)
+                                        select('')
+                                    } else if (!labels) toggleLabels()
+                                }}
+                            >
+                                {labelOn(picked, layers) ? '隐藏标签' : '显示标签'}
+                            </button>
                             <button onClick={() => nav.go('area')}>地点资料</button>
                         </div>
                         <MapLinks id={picked.id ?? site} />

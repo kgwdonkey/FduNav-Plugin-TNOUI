@@ -63,6 +63,11 @@ def build(site):
         name = p['name']
         if not p.get('outline'):
             continue
+        if p.get('islands'):
+            plan[name]=[p['outline'],*p['islands']]
+            air[name]=plan[name]
+            continue
+        if p.get('ground') and not p.get('members'):continue
         if not p.get('structure') and p['kind'] == '运动园景' and not any(k in name for k in ('体育馆', '体育活动中心','凉亭')):
             continue
         if p.get('members'):
@@ -120,7 +125,7 @@ def build(site):
         return result
     for p in data['places']:
         n=p['name']
-        if n not in air or p.get('ground'):continue
+        if n not in air or p.get('ground') or p.get('islands'):continue
         z=round(heights.get(n,0),1)
         base=region(plan[n] if n in plan else [p['outline']])
         displayed=translate(region(air[n]),yoff=z)

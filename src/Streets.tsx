@@ -1,3 +1,4 @@
+import { roadTitle, type Layers } from './layers'
 import { useMemo } from 'react'
 import { roadLabels, roadByName } from './roads'
 import { maps, type Site } from './atlas'
@@ -10,6 +11,7 @@ export function Streets({
     tilt,
     k,
     labels,
+    layers,
     pins,
     selected,
     hover,
@@ -21,6 +23,7 @@ export function Streets({
     tilt: number
     k: number
     labels: boolean
+    layers: Layers
     pins: Place[]
     selected: string
     hover?: string
@@ -28,7 +31,10 @@ export function Streets({
     select: (name: string) => void
 }) {
     const { paths, streets } = maps[site]
-    const roads = useMemo(() => roadLabels(k, pins, selected, site, tilt), [k, pins, selected, site, tilt])
+    const roads = useMemo(
+        () => roadLabels(k, pins, selected, site, tilt, layers),
+        [k, pins, selected, site, tilt, layers]
+    )
     const active = roadByName.get(selected),
         over = roadByName.get(hover ?? '')
     return (
@@ -41,10 +47,9 @@ export function Streets({
                 viewBox={[atlas.x, atlas.y, atlas.w, atlas.h].join(' ')}
                 style={{ transform: 'scale(' + k + ',' + k * tilt + ')' }}
             >
-                {k >= 0.7 && <path d={paths} className="tn-lanes" />}
-                {streets.map((s) => (
-                    <path key={s.name} d={s.line} data-level={s.level} />
-                ))}
+                {layers.flags.traces && k >= 0.7 && <path d={paths} className="tn-lanes" />}
+                {layers.flags.traces &&
+                    streets.map((s) => <path key={s.name} d={s.line} data-level={s.level} />)}
                 {over && over !== active && <path className="tn-road-over" d={over.line} />}
                 {active && (
                     <>
@@ -72,7 +77,7 @@ export function Streets({
                         }}
                         onClick={() => select(selected === r.name ? '' : r.name)}
                     >
-                        {roadByName.get(r.name)?.label || r.name}
+                        {roadTitle(roadByName.get(r.name)!, layers.flags.nicknames)}
                     </button>
                 ))}
         </>

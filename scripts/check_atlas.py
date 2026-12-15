@@ -88,8 +88,8 @@ def main():
             plan=region(proj['plan'].get(n,[p['outline']]))
             air=region(proj['air'].get(n,[p['outline']]))
             assert plan.area>0 and air.area>0
-            if n not in proj['air']:
-                if kind!='运动园景' or p.get('structure'):issues.append([site,n,'楼体缺少立体选区'])
+            if n not in proj['air'] or p.get('islands'):
+                if (kind!='运动园景' and not p.get('ground')) or p.get('structure'):issues.append([site,n,'楼体缺少立体选区'])
                 count['ground']+=1
                 locations.append([site,n,kind,'场地',round(plan.area,1),round(air.area,1),'','',p.get('address','')])
                 continue

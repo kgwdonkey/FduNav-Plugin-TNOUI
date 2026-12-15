@@ -20,6 +20,7 @@ import './windows.css'
 import './survey.css'
 import './shuttle.css'
 import './mapAgenda.css'
+import './layers.css'
 
 class Recovery extends Component<{ client: PluginClient; children: ReactNode }, { failed: boolean }> {
     state = { failed: false }

@@ -284,6 +284,51 @@ function mocks() {
             weeks: [15]
         }))
     }
+    if (process.env.FDU_JIANGWAN_QA) {
+        table.courses = [
+            ['基础物理', 'JB201', 1, 2],
+            ['微积分', 'JA301', 3, 4],
+            ['统计方法', 'JA204', 8, 9],
+            ['学术写作', 'JB305', 11, 12]
+        ].map(([name, room, startUnit, endUnit], i) => ({
+            name,
+            room,
+            startUnit,
+            endUnit,
+            teachers: ['示例教师'],
+            weekday: d.getDay() || 7,
+            weeks: [15],
+            id: 'demo-map-' + i,
+            lessonId: 'demo-map-' + i
+        }))
+        const otherDays = [1, 2, 3, 4, 5, 6].filter((day) => day !== (d.getDay() || 7))
+        const weekly = [
+            '高等数学',
+            '通识写作',
+            '学术英语',
+            '数据科学',
+            '地球科学',
+            '程序设计',
+            '天体物理',
+            '环境科学',
+            '研讨课',
+            '学科导论'
+        ]
+        weekly.forEach((name, i) => {
+            const unit = [1, 6, 3, 8, 1, 11, 3, 6, 1, 8][i]
+            table.courses.push({
+                id: 'other-' + i,
+                lessonId: 'other-' + i,
+                name,
+                room: i % 2 ? 'JA206' : 'JB202',
+                teachers: ['示例教师'],
+                weekday: otherDays[Math.floor(i / 2)],
+                startUnit: unit,
+                endUnit: unit + 1,
+                weeks: [15]
+            })
+        })
+    }
     const todos = ['提交物理实验报告', '完成高数习题第七章', '预约研讨室', '归还借阅图书'].map(
         (title, i) => ({
             id: 'item' + i,
@@ -642,6 +687,192 @@ async function dragAndFit(dx, dy, shot, double = false) {
     assert.equal(await view("!!document.querySelector('[data-dragging=true]')"), false)
     log('PASS title drag, maximize and restore', shot ?? '')
 }
+async function jiangwanChecks() {
+    await resize(1440, 900)
+    await nav('进入江湾校区')
+    await nav('地图复位')
+    const publicShot = async (label) => {
+        await wait(
+            () =>
+                view(
+                    "[...document.querySelectorAll('.tn-survey img')].every(el=>el.complete&&el.naturalWidth>0)"
+                ),
+            'survey tiles settled'
+        )
+        assert.ok(
+            await view(
+                "!document.querySelector('.tn-app').innerText.match(/@|[A-Za-z]:\\\\\\\\|1[3-9][0-9]{9}|[0-9]{10,}/)"
+            ),
+            'no account references in demonstration view'
+        )
+        await capture('demo-' + label)
+    }
+    const contains = async (name) => view("!!document.querySelector('.tn-pin[aria-label=" + name + "]')")
+    const lookup = async (q, expected = q) => {
+        await nav('检索地点')
+        await show('.tn-lookup input')
+        await view(
+            `{const i=document.querySelector('.tn-lookup input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,${JSON.stringify(q)});i.dispatchEvent(new Event('input',{bubbles:true}))}`
+        )
+        await wait(
+            () =>
+                view(
+                    "document.querySelector('.tn-results button b')?.textContent===" +
+                        JSON.stringify(expected)
+                ),
+            'lookup ' + q
+        )
+        await click('.tn-results button')
+        await wait(
+            () =>
+                view("document.querySelector('.tn-place strong')?.textContent===" + JSON.stringify(expected)),
+            'located ' + expected
+        )
+    }
+    const layer = (key) => click('[data-layer="' + key + '"]')
+    const count = (selector) => view('document.querySelectorAll(' + JSON.stringify(selector) + ').length')
+    await publicShot('plan')
+    await nav('切换俯视角度')
+    await publicShot('air')
+    assert.ok(
+        await view(`(()=>{
+        const bus=document.querySelector('.tn-pin[data-kind="校车站"] i').getBoundingClientRect()
+        return [...document.querySelectorAll('.tn-pin-times time')].every(t=>{
+          const v=t.getBoundingClientRect()
+          return !(bus.left<v.right && bus.right>v.left && bus.top<v.bottom && bus.bottom>v.top)
+        })
+    })()`),
+        'bus marker and teaching schedules must not overlap'
+    )
+    await nav('校区全景')
+    await nav('切换地名')
+    await publicShot('terrain')
+    await nav('切换地名')
+    await nav('地图复位')
+    await nav('地图图层')
+    await show('.tn-filter-window')
+    await checkSmall()
+    assert.equal(await count('[data-layer]'), 28)
+    await layer('faculty')
+    await layer('shuttle')
+    await layer('external')
+    await layer('project')
+    assert.equal(await count('.tn-pin[data-kind=校车站]'), 0)
+    assert.equal(await count('.tn-pin[data-project=true]'), 0)
+    await publicShot('layers')
+    await click('.tn-presets button:last-child')
+    assert.equal(await count('.tn-pin,.tn-road-name,.tn-map-key,.tn-streets path'), 0)
+    await click('.tn-presets button:nth-child(2)')
+    assert.equal(await count('.tn-pin[data-category=student],.tn-pin[data-category=faculty]'), 0)
+    await click('.tn-presets button:first-child')
+    await layer('external')
+    await layer('faculty')
+    await layer('project')
+    await layer('shuttle')
+    await layer('agenda')
+    assert.equal(await count('.tn-pin-times'), 0)
+    await layer('agenda')
+    await layer('shuttle')
+    await layer('project')
+    await layer('readings')
+    assert.equal(await count('.tn-pin[aria-label=江湾图书馆] span'), 0)
+    await layer('readings')
+    await layer('gates')
+    assert.equal(await count('.tn-pin[data-gate=true]'), 0)
+    await layer('gates')
+    await click('.tn-filter-tabs button:nth-child(2)')
+    await show('.tn-filter-place')
+    const library = '.tn-filter-place[aria-label=江湾图书馆]'
+    await click(library)
+    assert.equal(await contains('江湾图书馆'), false)
+    await click('.tn-filter-place[aria-label=江湾教师公寓7号楼]')
+    assert.equal(await contains('江湾教师公寓7号楼'), true)
+    assert.equal(await contains('江湾教师公寓8号楼'), false)
+    await publicShot('individual')
+    await resize(395, 620)
+    await checkSmall()
+    await capture('layers-narrow')
+    await resize(1440, 900)
+    await nav('关闭地图图层')
+    await onlyMap()
+    await reload()
+    await wait(
+        () => view("document.querySelector('.tn-geography')?.dataset.map==='jiangwan'"),
+        'campus reload'
+    )
+    await nav('地图图层')
+    await wait(
+        () => view("document.querySelector('[data-layer=faculty]')?.getAttribute('aria-checked')==='false'"),
+        'persisted settings'
+    )
+    assert.equal(await contains('江湾图书馆'), false)
+    await nav('地图图层')
+    await onlyMap()
+    await lookup('江湾图书馆')
+    assert.equal(await contains('江湾图书馆'), true)
+    await show('.tn-outline')
+    await nav('关闭地点')
+    assert.equal(await contains('江湾图书馆'), false)
+    await nav('地图图层')
+    await click('.tn-filter-foot button')
+    assert.equal(await contains('江湾图书馆'), true)
+    await nav('最大化面板')
+    await checkFull()
+    await nav('还原小窗')
+    await nav('关闭地图图层')
+    await onlyMap()
+    log(
+        'PASS map layers / categories and overrides / fallback search / preferences survive reload / mobile and full-size panels'
+    )
+    await lookup('江湾图书馆')
+    await click('.tn-place .tn-switches button:nth-child(2)')
+    await onlyMap()
+    assert.equal(await contains('江湾图书馆'), false)
+    await lookup('江湾图书馆')
+    await click('.tn-place .tn-switches button:nth-child(2)')
+    await nav('关闭地点')
+    await nav('地图复位')
+    assert.equal(await contains('江湾图书馆'), true)
+    await nav('仅看校门')
+    assert.equal(await count('.tn-pin[data-gate=true]'), 8)
+    await publicShot('gates')
+    await nav('仅看校门')
+    for (const [name, label] of [
+        ['江湾图书馆', 'library'],
+        ['江湾新园区3号楼', 'north'],
+        ['江湾生活园区4号楼', 'west'],
+        ['江湾一号交叉学科楼', 'research'],
+        ['江湾综合体育馆', 'gym'],
+        ['江湾学生宿舍二期地块', 'project'],
+        ['江湾A教学楼', 'classes'],
+        ['江湾教学楼校车站', 'shuttle'],
+        ['江湾国权北路', 'road']
+    ]) {
+        await lookup(name)
+        if (label === 'shuttle') await click('.tn-bus-days button:nth-child(3)')
+        if (label === 'project') await show('.tn-phase')
+        if (label === 'road') await show('.tn-road-active')
+        if (label === 'library') await show('.tn-info')
+        if (label === 'classes') assert.equal(await count('.tn-location-agenda .tn-action'), 2)
+        await publicShot(label)
+        await nav('关闭地点')
+        await onlyMap()
+    }
+    await nav('地图复位')
+    await layout('decisions')
+    await show('.tn-desk-body')
+    await publicShot('workspace')
+    await layout('week')
+    await show('.tn-class')
+    await publicShot('schedule')
+    assert.equal(cardQueries, 0)
+    assert.equal(busReads.length, 0)
+    assert.equal(meals.length, 0)
+    assert.equal(opened.length, 0)
+    assert.ok(!errors.length, errors.join(' '))
+    log('PASS Jiangwan screenshots use synthetic account / no personal account or school data calls')
+}
+
 async function checkMapAgenda() {
     await resize(1440, 900)
     await nav('进入邯郸校区')
@@ -822,7 +1053,7 @@ async function shuttleChecks() {
             () =>
                 view(
                     "document.querySelectorAll('.tn-geography .tn-pin[data-gate=true]').length===" +
-                        { handan: 26, jiangwan: 6, fenglin: 7, zhangjiang: 5 }[site]
+                        { handan: 26, jiangwan: 8, fenglin: 7, zhangjiang: 5 }[site]
                 ),
             'all entrance markers ' + site
         )
@@ -1268,6 +1499,10 @@ async function run() {
     await wait(() => view("document.querySelectorAll('.tn-bulletin').length===3"), 'data')
     assert.ok(await js("document.querySelector('.plugin-drag-region')?.getBoundingClientRect().width>0"))
     log('PASS ZIP handshake / login / setup / live services / drag region')
+    if (process.env.FDU_JIANGWAN_QA) {
+        await jiangwanChecks()
+        return
+    }
     if (process.env.FDU_MAP_AGENDA_QA) {
         await checkMapAgenda()
         return

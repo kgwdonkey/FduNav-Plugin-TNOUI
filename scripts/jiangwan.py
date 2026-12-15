@@ -85,25 +85,16 @@ extras={
 }
 level[-1]=9
 buildings.update(extras)
+from jiangwan_survey import modify_models,supplement,streets_and_access
+modify_models(buildings,level,plate)
 def emit_building(idx,g):
     for p in polygons(g):
         if p.area<12:continue
-        if p.interiors: # Preserve courtyards in a flat polygon renderer.
-            hole=s.Polygon(p.interiors[0])
-            mid=hole.representative_point().x
-            l,t,r,b=p.bounds
-            for part in (s.box(l-1,t-1,mid,b+1),s.box(mid,t-1,r+1,b+1)):
-                emit_building(idx,p.intersection(part))
-        else:
-            plate['building'].append(flat(p.simplify(.22).exterior.coords))
-            plate['buildingLevels'].append(level.get(idx))
+        ring=p.simplify(.22)
+        plate['building'].append(flat(ring.exterior.coords))
+        plate['buildingLevels'].append(level.get(idx))
+        plate['buildingHoles'].append([flat(h.coords) for h in ring.interiors])
 
-# Three chemistry courtyards marked on the official campus plan.
-chem=buildings[23410]
-for x,y in [(1192,12),(1238,23),(1284,36)]:
-    hole=rotate(s.box(x-11,y-11,x+11,y+11),14,origin=(x,y))
-    if chem.contains(hole):chem=chem.difference(hole)
-buildings[23410]=chem
 for i,g in buildings.items():emit_building(i,g)
 
 for i,n,k,g in data['landuse_a']:
@@ -129,12 +120,13 @@ for _,_,k,g in data['railways']:
 forecourt=s.Point(738,409).buffer(42,quad_segs=18)
 draw('plaza',forecourt)
 draw('plaza',poly(765,450,785,414,989,539,965,578))
-draw('plaza',poly(952,550,1009,520,1053,561,984,632,962,586))
+# Rounded forecourt at the main gate, with a narrower landscaped approach.
+draw('plaza',poly(951,561,964,532,987,530,995,543,1015,537,1027,545,1016,560,990,583,971,604,959,594,956,582))
 draw('plaza',poly(793,421,861,452,887,374,837,300,816,314,858,368,850,429))
 draw('plaza',poly(391,827,527,833,526,696,400,699))
 draw('plaza',poly(356,474,441,476,442,490,356,488))
 draw('plaza',poly(649,-29,725,-48,757,10,688,56))
-draw('water',s.Point(738,409).buffer(12))
+draw('water',s.Point(738,409).buffer(4))
 draw('trees',s.Polygon(polygons(water[300])[0].interiors[0]))
 draw('lawn',sport[651]) # circular lawn, not a ball court
 # Rows of plane trees flanking the approach to the gate and canal-side paths.
@@ -300,6 +292,8 @@ add('实验物资服务站',life,-4,'实验物资站',True)
 for p in places:
     if p['name']=='江湾4号门':p['zone']='北园区'
 
+index_by_name=supplement(plate,places,add,buildings,campus,zone_for)
+
 # Use the campus plan to join long university roads split at junctions in OSM.
 # The same name can cover a short separate stretch on the other side of a plaza.
 grouping = {
@@ -385,7 +379,10 @@ for label,ids in grouping.items():
          line=''.join(path(l) for l in parts),bounds=[round(n,1) for n in rr.bounds],placements=placements,
          near=near,level=0 if label in ('经一路','经二路','经三路','韶华大道','纬七路') else 1))
 major='图书馆 A教学楼 智华楼 廖凯原法学楼 食堂 综合体育馆 第二食堂 生命科学学院 一号交叉学科楼 1号门 化学楼 物理科研楼 二号交叉学科楼 日湖 月湖 荷花池 田径场 5号门 国帆路站3号口 林太钰环境楼 2号门 光华餐厅 上海数学中心 4号门 先进材料楼 3号门 新园区1号楼 生活园区4号楼 融合创新二号楼 6号门'.split()
+streets_and_access(data,plate,streets,unnamed,places,add,campus,zone_for)
 major=['江湾'+x for x in major]
+major[7:7]=['江湾数学科学楼（在建）','江湾学生宿舍二期地块','江湾融合创新二号楼','江湾生活园区地道']
+major=list(dict.fromkeys(major+['江湾校区快递服务中心','江湾医疗服务点','江湾生活园区快递中心','江湾校园生活服务平台','江湾生活园区国权北路门','江湾月湖水上码头项目','江湾新园区物业服务点']))
 print('Zones:', Counter(p['zone'] for p in places))
 for k,v in zones.items():print(k,round(v.area),len(regions[k]),[p['label'] for p in places if p['zone']==k])
 anchors=['江湾图书馆','江湾一号交叉学科楼','江湾综合体育馆','江湾第二食堂','江湾生活园区4号楼']

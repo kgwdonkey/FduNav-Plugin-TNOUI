@@ -1,3 +1,4 @@
+import { useMapLayers } from './MapLayers'
 import { Launch, firstLaunch } from './Launch'
 import { CardSession, CampusCardWidget } from './Card'
 import { readDesk, saveDesk, ownerKey } from './session'
@@ -158,6 +159,8 @@ export function App({ client, services: api }: { client: PluginClient; services:
     const [roomy, expand] = useState(false)
     const deskScroll = useRef({ scroll: saved.scroll, folds: saved.folds })
     const [problem, report] = useState('')
+    const [layerOpen, showLayers] = useState(false)
+    const layerControls = useMapLayers(client, report)
     const [initialNotice, setNotice] = useState<Notice | null>(null)
     const [initialMail, setMail] = useState<MailItem | null>(null)
     const [task, setTask] = useState<string>()
@@ -326,6 +329,7 @@ export function App({ client, services: api }: { client: PluginClient; services:
         leaving.current = null
         saveCurrent.current()
         setSearch(false)
+        showLayers(false)
         report('')
         if (next !== route || home) expand(false)
         if (next !== 'area') {
@@ -361,6 +365,13 @@ export function App({ client, services: api }: { client: PluginClient; services:
             leaving.current = null
             if (panel.isConnected) clearWindow()
         }
+    }
+    function showMapLayers(active: boolean) {
+        if (active) {
+            clearWindow()
+            setLabels(true)
+        } else if (layerOpen) expand(false)
+        showLayers(active)
     }
     function search(value: boolean) {
         if (value) {
@@ -613,7 +624,8 @@ export function App({ client, services: api }: { client: PluginClient; services:
                 e.target instanceof Element &&
                 e.target.closest('input,textarea,select,[contenteditable=true],[role=textbox]')
             if (e.key === 'Escape') {
-                if (searchOpen) search(false)
+                if (layerOpen) showMapLayers(false)
+                else if (searchOpen) search(false)
                 else if (editing && e.target instanceof HTMLElement) e.target.blur()
                 else if (!need || !settings) dismiss()
                 return
@@ -622,6 +634,10 @@ export function App({ client, services: api }: { client: PluginClient; services:
             if (e.code === 'KeyQ') {
                 e.preventDefault()
                 go('profile')
+            }
+            if (e.code === 'KeyL' && (home || route === 'profile') && !e.repeat) {
+                e.preventDefault()
+                showMapLayers(!layerOpen)
             }
             if (e.code === 'KeyF' && (home || route === 'profile')) {
                 e.preventDefault()
@@ -672,7 +688,13 @@ export function App({ client, services: api }: { client: PluginClient; services:
         cameras,
         save: saveCamera,
         labels,
-        toggleLabels: () => setLabels((v) => !v),
+        toggleLabels: () => {
+            if (layerOpen) showMapLayers(false)
+            setLabels((v) => !v)
+        },
+        layerControls,
+        layerOpen,
+        showMapLayers,
         searchOpen,
         search,
         // Allow wheel and pan on any uncovered part of the map. The panels
@@ -817,7 +839,7 @@ export function App({ client, services: api }: { client: PluginClient; services:
                             route={active}
                             links={links}
                         />
-                        {hasAccess && home && !selected && !searchOpen && !roomy && (
+                        {hasAccess && home && !selected && !searchOpen && !layerOpen && !roomy && (
                             <FieldControls data={data} nav={nav} wide={!hidden && !searchOpen} />
                         )}
                         {withSidebar && (
@@ -855,7 +877,7 @@ export function App({ client, services: api }: { client: PluginClient; services:
                                 )}
                             </Panel>
                         )}
-                        {home && user && hidden && !searchOpen && !selected && (
+                        {home && user && hidden && !searchOpen && !layerOpen && !selected && (
                             <button className="tn-reveal" onClick={returnHome}>
                                 ▶　{layoutItems[layout]}
                             </button>

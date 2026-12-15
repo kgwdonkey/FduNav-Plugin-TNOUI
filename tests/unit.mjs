@@ -409,7 +409,7 @@ test('moving and shrinking the application cannot strand a panel or its controls
 test('campus road queries are independent of course-building matches', () => {
     assert.equal(streets.length, 30)
     assert.equal(findPlaces('', '周边道路', 'handan').length, 18)
-    assert.equal(findPlaces('', '道路').length, 54)
+    assert.equal(findPlaces('', '道路').length, 67)
     assert.equal(findPlaces('', '校内道路', 'handan').length, 12)
     assert.equal(findPlaces('', '校内道路').length, 36)
     assert.ok(paths.split('M').length > 100)
@@ -643,9 +643,9 @@ test('only the public timetable attachment can be refreshed and partial schedule
 test('campus gates, physical landmarks and all registered selectable building anchors', () => {
     assert.deepEqual(
         siteIds.map((id) => maps[id].places.filter((p) => p.gate).length),
-        [26, 6, 7, 5]
+        [26, 8, 7, 5]
     )
-    assert.equal(findPlaces('校门').length, 44)
+    assert.equal(findPlaces('校门').length, 46)
     assert.equal(findPlaces('小吃街')[0].name, '政肃路')
     assert.equal(findPlaces('政肃路门')[0].name, '南区正门')
     assert.equal(findPlaces('东1门')[0].name, '本部东门')
@@ -753,4 +753,86 @@ test('two rooms in one building count once and distinct simultaneous events surv
     assert.ok(agendaSize(2, false).width > agendaSize(1, false).width)
     assert.ok(agendaSize(3, false).height > agendaSize(2, false).height)
     assert.ok(agendaSize(3, true).height > agendaSize(3, false).height)
+})
+
+import {
+    defaults as defaultLayers,
+    keys as mapKeys,
+    labelOn,
+    layerOf,
+    layerPreset,
+    readLayers,
+    roadTitle,
+    toggleLayer,
+    togglePoint
+} from '../src/layers.ts'
+test('layer settings distinguish residents, map overlays, transit and individually hidden buildings', () => {
+    const catalog = defaultLayers(),
+        off = toggleLayer(catalog, 'faculty', byName)
+    assert.equal(mapKeys.length, 28)
+    assert.equal(new Set(mapKeys).size, mapKeys.length)
+    for (const n of ['五舍', '十舍', '国福路教师公寓', '江湾教师公寓6号楼', '张江青年教师公寓']) {
+        assert.equal(layerOf(byName.get(n)), 'faculty', n)
+        assert.ok(!labelOn(byName.get(n), off))
+    }
+    for (const n of ['北区1号楼', '江湾新园区2号楼', '江湾生活园区19号楼']) {
+        assert.equal(layerOf(byName.get(n)), 'student')
+        assert.ok(labelOn(byName.get(n), off))
+    }
+    const onlyOne = togglePoint(off, byName.get('五舍'))
+    assert.ok(labelOn(byName.get('五舍'), onlyOne))
+    assert.ok(!labelOn(byName.get('十舍'), onlyOne))
+    assert.equal(labelOn(byName.get('五舍'), togglePoint(onlyOne, byName.get('五舍'))), false)
+    assert.deepEqual(toggleLayer(onlyOne, 'faculty', byName), catalog)
+    assert.deepEqual(readLayers(JSON.parse(JSON.stringify(onlyOne)), byName), onlyOne)
+    assert.deepEqual(
+        readLayers(
+            { flags: { invalid: false, scale: 2 }, individual: { unknown: true, 五舍: 'bad' } },
+            byName
+        ),
+        catalog
+    )
+    assert.ok(!mapKeys.some((k) => layerPreset('none').flags[k]))
+    assert.ok(layerPreset('study').flags.agenda && !layerPreset('study').flags.student)
+    assert.ok(layerPreset('travel').flags.gates && layerPreset('travel').flags.shuttle)
+    assert.equal(roadTitle(byName.get('本部北区通道'), false), '本部北区通道')
+    assert.equal(roadTitle(byName.get('本部北区通道'), true), '本北高速')
+    assert.ok(roadTitle(byName.get('政肃路'), true).includes('小吃街'))
+    assert.equal(roadLabels(2, [], '', 'jiangwan', 1, layerPreset('none')).length, 0)
+    const cleared = togglePoint(layerPreset('none'), byName.get('江湾国帆路'))
+    assert.equal(roadLabels(2, [], '', 'jiangwan', 1, cleared)[0].name, '江湾国帆路')
+})
+test('Jiangwan campus perimeter, facilities, courtyard and compound registrations', () => {
+    const m = maps.jiangwan
+    assert.equal(m.places.length, 131)
+    assert.equal(m.places.filter((p) => p.outline).length, 84)
+    assert.equal(m.streets.filter((p) => p.kind === '周边道路').length, 13)
+    assert.ok(m.places.filter((p) => p.phase).every((p) => layerOf(p) === 'project' && p.approx))
+    assert.equal(m.places.filter((p) => layerOf(p) === 'delivery').length, 3)
+    assert.equal(findPlaces('江湾北食堂')[0].name, '江湾第二食堂')
+    assert.equal(findPlaces('江湾医疗服务点')[0].hostName, '江湾综合保障楼')
+    assert.equal(findPlaces('江湾教学楼连廊')[0].site, 'jiangwan')
+    assert.equal(findPlaces('江湾国权北路')[0].kind, '周边道路')
+    for (const p of m.places.filter((p) => p.shared)) {
+        const parent = byName.get(p.hostName)
+        assert.ok(parent && parent.site === p.site, p.name)
+        assert.deepEqual(footprint(p, false), footprint(parent, false), p.name)
+        assert.deepEqual(footprint(p, true), footprint(parent, true), p.name)
+    }
+    for (const [name, x, y] of [
+        ['江湾化学楼', 1193, 11],
+        ['江湾智华楼', 496, 411],
+        ['江湾一号交叉学科楼', 1077, 220],
+        ['江湾物理科研楼', 892, 160],
+        ['江湾荷花池', 722, 586]
+    ]) {
+        assert.equal(containsPoint(footprint(byName.get(name), false), x, y), false, name)
+    }
+    assert.equal(containsPoint(footprint(byName.get('江湾荷花池小岛'), false), 722, 586), true)
+    for (const id of siteIds) {
+        for (const p of maps[id].places) {
+            assert.ok(mapKeys.includes(layerOf(p)), p.name)
+            if (p.layer) assert.ok(mapKeys.includes(p.layer), p.layer)
+        }
+    }
 })

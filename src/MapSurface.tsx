@@ -106,6 +106,8 @@ export function SiteStrip({
     isBus,
     gates,
     toggleGates,
+    layerOpen,
+    onLayers,
     fit
 }: {
     nav: Nav
@@ -116,10 +118,33 @@ export function SiteStrip({
     isBus: boolean
     gates: boolean
     toggleGates: () => void
+    layerOpen: boolean
+    onLayers: () => void
     fit: () => void
 }) {
     return (
         <div className="tn-sites">
+            <button
+                className="tn-layer-tool"
+                aria-label="地图图层"
+                title="地图图层 (L)"
+                aria-pressed={layerOpen}
+                onClick={onLayers}
+            >
+                <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 18 18"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    fill="none"
+                    aria-hidden
+                >
+                    <path d="M1 4h4m3 0h9M1 9h9m3 0h4M1 14h4m3 0h9" />
+                    <path d="M5 2h3v4H5zM10 7h3v4h-3zM5 12h3v4H5z" />
+                </svg>
+                图层
+            </button>
             <div className="tn-sites-row" role="group" aria-label="校区近景">
                 {siteIds.map((id) => (
                     <button

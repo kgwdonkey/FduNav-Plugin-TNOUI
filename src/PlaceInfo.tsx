@@ -57,7 +57,15 @@ export function PlaceInfo({ name, data: d, nav }: { name: string; data: CampusDa
         南区松花江路门: ['松花江路'],
         政修路停车场南门: ['政修路'],
         国顺路门: ['邯郸路', '国顺路'],
-        本部东门: ['国定路', '政通路']
+        本部东门: ['国定路', '政通路'],
+        江湾1号门: ['江湾韶华大道', '江湾校门公交站', '江湾图书馆'],
+        江湾2号门: ['江湾国帆路站3号口', '江湾校区快递服务中心', '江湾经三路'],
+        江湾3号门: ['江湾综合保障楼', '江湾医疗服务点', '江湾学德路'],
+        江湾4号门: ['江湾第二食堂', '江湾新园区物业服务点', '江湾国帆路'],
+        江湾5号门: ['江湾教学楼校车站', '江湾纬七路', '江湾国学路'],
+        江湾6号门: ['江湾生活园区地道', '江湾光华餐厅', '江湾生活园区国权北路门'],
+        江湾生活园区国权北路门: ['江湾生活园区地道', '江湾6号门', '江湾生活园区4号楼'],
+        江湾生活园区国政路门: ['江湾国政路', '江湾生活园区快递中心', '江湾光华餐厅']
     }
     if (name === '政肃路')
         return (
@@ -97,9 +105,32 @@ export function PlaceInfo({ name, data: d, nav }: { name: string; data: CampusDa
                 <button onClick={() => nav.locate('江湾教学楼校车站', true)}>查看宣传栏校车班次</button>
             </div>
         )
+    const links = point?.site === 'jiangwan' ? [...byName.values()].filter((p) => p.hostName === name) : []
     const fresh = meal.stamp > 0 && Date.now() - meal.stamp < 300000
     return (
         <>
+            {point?.phase && <div className="tn-phase">{point.phase} · 位置示意，暂不作为开放设施</div>}
+            {!!links.length && (
+                <div className="tn-building-info">
+                    <span>楼内地点</span>
+                    <div>
+                        {links.map((p) => (
+                            <button key={p.name} onClick={() => nav.locate(p.name, true)}>
+                                {p.label || p.name}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            )}
+            {point?.hostName && (
+                <div className="tn-building-info">
+                    <div>
+                        <button onClick={() => nav.locate(point.hostName!, true)}>
+                            查看{point.hostName}
+                        </button>
+                    </div>
+                </div>
+            )}
             {point?.shared && (
                 <div className="tn-building-info">
                     <span>

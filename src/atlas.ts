@@ -21,6 +21,9 @@ export const siteTitles: Record<Site, string> = {
 export type Place = {
     name: string
     label?: string
+    layer?: import('./layers').Layer
+    phase?: string
+    nickname?: string
     x: number
     y: number
     zone: string
@@ -57,7 +60,12 @@ type Survey = {
     geo: { lon: number; lat: number; x: number; y: number; sx: number; sy: number }
     regions: Record<string, string[]>
 }
-export const surveys: Record<Site, Survey> = { handan: hd, jiangwan: jw, fenglin: fl, zhangjiang: zj }
+export const surveys: Record<Site, Survey> = {
+    handan: hd,
+    jiangwan: jw as Survey,
+    fenglin: fl,
+    zhangjiang: zj
+}
 export const heights: Record<Site, Record<string, number>> = {
     handan: hdHeight,
     jiangwan: jwHeight,

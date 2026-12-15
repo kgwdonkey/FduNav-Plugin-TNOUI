@@ -98,10 +98,15 @@ Object.values(data.regions).forEach((shapes, id) => {
 ctx.restore()
 edge(contour, '#0c222c', 5)
 edge(contour, '#89baba', 1.4)
+const jiangwan =
+    campus === 'jiangwan'
+        ? require('./jiangwan_render.cjs')({ ctx, g, path, fill, edge, ext, dot, line, rect, rnd, hit })
+        : null
 const park = path(g.trees)
 fill(park, '#355949')
 if (g.parcels) for (const rings of g.parcels) fill(path(rings), '#455d50', true)
 if (g.hardscape) for (const rings of g.hardscape) fill(path(rings), '#7b7470', true)
+jiangwan?.grass()
 // Low grasses, gardens, and tree groups use separate paint and placement rules.
 for (const a of g.trees || []) {
     const { x, y, w, h, cx, cy } = ext(a),
@@ -204,12 +209,7 @@ for (const a of g.plaza || []) {
     ctx.restore()
     edge(p, '#c1ad95', 0.65)
 }
-if (campus === 'jiangwan') {
-    dot(738, 409, 14, '#d6c4a3')
-    dot(738, 409, 12.5, '#24637a')
-    dot(738, 409, 6, '#4c8590')
-    dot(738, 409, 2, '#b7d6c8')
-}
+jiangwan?.grounds()
 for (const a of g.sport || []) {
     const q = path([a])
     edge(q, '#263d37', 2)
@@ -333,7 +333,13 @@ let levels = new Map(),
     solids = []
 const atFoot = new Map()
 for (const q of data.places)
-    if (q.outline && !q.members && (q.structure || !['运动园景', '出入口'].includes(q.kind)))
+    if (
+        q.outline &&
+        !q.members &&
+        !q.ground &&
+        !q.hostName &&
+        (q.structure || !['运动园景', '出入口'].includes(q.kind))
+    )
         atFoot.set(key(q.outline), q)
 for (const q of data.places)
     if (q.members && q.kind === '宿舍') for (const a of q.members) atFoot.set(key(a), q)
@@ -470,7 +476,7 @@ function roof(b) {
                                   ? '#787a82'
                                   : '#756d76'
     if (air) {
-        walls(a, 0, z, count)
+        walls(a, 0, z, count, !!jiangwan && /图书馆|法学楼|交叉学科楼|新园区|创新二号楼/.test(name))
         for (const ring of g.buildingHoles?.[b.i] || []) walls(ring, 0, z, count)
     }
     ctx.save()
@@ -601,6 +607,7 @@ function roof(b) {
         }
         ctx.restore()
     }
+    jiangwan?.roofs(b)
     ctx.restore()
 }
 

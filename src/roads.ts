@@ -1,3 +1,4 @@
+import { labelOn, roadTitle, type Layers } from './layers.ts'
 import { maps, siteIds, type Site, type Street, roofY } from './atlas.ts'
 export type { Street } from './atlas.ts'
 import type { Place } from './model'
@@ -9,7 +10,14 @@ export type MapPin = Place & {
     offsetY?: number
 }
 export type RoadLabel = { name: string; x: number; y: number; angle: number }
-export function roadLabels(scale: number, pins: MapPin[], chosen: string, site: Site = 'handan', tilt = 1) {
+export function roadLabels(
+    scale: number,
+    pins: MapPin[],
+    chosen: string,
+    site: Site = 'handan',
+    tilt = 1,
+    layers?: Layers
+) {
     // Work in scaled world space. Positions remain stable while panning.
     const busy = pins.map(
         (p) =>
@@ -33,7 +41,8 @@ export function roadLabels(scale: number, pins: MapPin[], chosen: string, site: 
     const result: RoadLabel[] = []
     for (const road of maps[site].streets) {
         const active = road.name === chosen
-        if (!active && scale < [0.63, 1.06, 1.75][road.level]) continue
+        if (layers && !active && !labelOn(road, layers)) continue
+        if (!active && !layers?.individual[road.name] && scale < [0.63, 1.06, 1.75][road.level]) continue
         // When inspecting a gate, place adjoining street names near that gate.
         const placements = focus?.gate
             ? road.placements
@@ -48,7 +57,7 @@ export function roadLabels(scale: number, pins: MapPin[], chosen: string, site: 
             const rad = (angle * Math.PI) / 180,
                 cos = Math.abs(Math.cos(rad)),
                 sin = Math.abs(Math.sin(rad))
-            const length = (road.label || road.name).length * 13 + 14
+            const length = roadTitle(road, layers?.flags.nicknames ?? true).length * 13 + 14
             const w = cos * length + sin * 21 + 6,
                 h = sin * length + cos * 21 + 6
             const left = x * scale - w / 2,
@@ -59,7 +68,7 @@ export function roadLabels(scale: number, pins: MapPin[], chosen: string, site: 
             busy.push({ x: left, y: top, w, h })
             break
         }
-        if (active && !result.some((l) => l.name === chosen)) {
+        if ((active || layers?.individual[road.name] === true) && !result.some((l) => l.name === road.name)) {
             const [x, y, angle] = road.placements[0]
             result.push({ name: road.name, x, y, angle })
         }
