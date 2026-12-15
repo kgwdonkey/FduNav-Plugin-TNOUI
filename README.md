@@ -67,11 +67,11 @@ API 1 只允许插件控制自己的桌面组件。需要打开其他插件的�
 
 ## 开发
 
-需要 Git、Node.js 24、npm 和 Python 3。以下命令将宿主和主题放在同一父目录中，并固定本版使用的[宿主源码版本](https://github.com/CPJiNan/FduNav-Desktop/commit/371d4ed0fa283fd745862c1e8ea9f3b414ad1ff5)。插件默认使用相邻宿主的依赖。设置 `FDUNAV_ROOT` 可让类型检查、构建及测试共用指定的宿主源码和 SDK。打包前安装该目录的依赖。运行时按能力识别设置插槽，旧版保留内置设置。内置界面随主题发布，需要重新构建才能取得上游界面修复。
+需要 Git、Node.js 24、npm 和 Python 3。以下命令将宿主和主题放在同一父目录中，并固定本版使用的[宿主源码版本](https://github.com/CPJiNan/FduNav-Desktop/commit/bdd393d70eeb1a3f21d75f864b67ae60725be88b)。插件默认使用相邻宿主的依赖。设置 `FDUNAV_ROOT` 可让类型检查、构建及测试共用指定的宿主源码和 SDK。打包前安装该目录的依赖。运行时按能力识别设置插槽，旧版保留内置设置。内置界面随主题发布，需要重新构建才能取得上游界面修复。
 
 ```sh
 git clone https://github.com/CPJiNan/FduNav-Desktop.git
-git -C FduNav-Desktop checkout --detach 371d4ed0fa283fd745862c1e8ea9f3b414ad1ff5
+git -C FduNav-Desktop checkout --detach bdd393d70eeb1a3f21d75f864b67ae60725be88b
 npm --prefix FduNav-Desktop ci
 git clone --branch v1.4.1 https://github.com/kgwdonkey/FduNav-Plugin-TNOUI.git
 cd FduNav-Plugin-TNOUI
