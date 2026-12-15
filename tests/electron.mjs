@@ -3,9 +3,8 @@ import { mkdtempSync, mkdirSync, existsSync, readFileSync, realpathSync, rmSync 
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { createRequire } from 'node:module'
-import { build } from '../../FduNav-Desktop/node_modules/vite/dist/node/index.js'
-const root = resolve(import.meta.dirname, '..')
-const base = resolve(root, '../FduNav-Desktop')
+import { root, host as base, vite } from '../scripts/host.mjs'
+const { build } = await vite()
 const host = process.env.FDU_TEST_HOST || base
 const temp = mkdtempSync(join(realpathSync(tmpdir()), 'tnoui-test-'))
 const profile = join(temp, 'user')
@@ -17,6 +16,7 @@ const env = {
     ...process.env,
     FDUNAV_USER_DATA_DIR: profile,
     FDU_TEST_HOST: host,
+    FDU_EXPECT_SETTINGS: process.env.FDU_EXPECT_SETTINGS ?? 'yes',
     FDU_TEST_ARTIFACTS: artifacts
 }
 for (const key of ['ELECTRON_RUN_AS_NODE', 'ELECTRON_RENDERER_URL', 'FDUNAV_CLI_PORT', 'FDUNAV_CLI_TOKEN'])

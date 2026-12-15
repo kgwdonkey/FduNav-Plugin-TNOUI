@@ -15,8 +15,9 @@ const root = join(import.meta.dirname, '..')
 test('only declared app view, no page or service override ownership', () => {
     const p = JSON.parse(readFileSync(join(root, 'plugin.json')))
     assert.deepEqual(p.views, { app: 'index.html' })
-    for (const prop of ['pages', 'widgets', 'operations', 'accessPermissions', 'hostPermissions'])
-        assert.ok(!p[prop])
+    for (const prop of ['pages', 'widgets', 'operations']) assert.ok(!p[prop])
+    assert.deepEqual(p.hostPermissions, ['https://my.fudan.edu.cn'])
+    assert.deepEqual(p.accessPermissions, ['net', 'fudan-uis'])
     assert.ok(!p.permissions.includes('llmGenerate'))
 })
 test('no specific installed provider ids or references in runtime code', () => {

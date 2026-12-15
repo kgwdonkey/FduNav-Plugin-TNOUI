@@ -98,7 +98,7 @@ export function Settings({
     const pages = state.pages ?? []
     const runtime = useMemo(() => sidebarRuntime(pages), [state.pages])
     const route = `settings.${tab}` as PluginSettingRoute
-    const link = client.capabilities.settings && state.settings?.find((e) => e.route === route)
+    const link = client.capabilities.settings ? state.settings?.find((e) => e.route === route) : undefined
     const owner = enabledViews.get(route)
     const panels: Record<SettingsTab, ReactNode> = {
         general: <GeneralPanel runtime={runtime} />,
@@ -140,6 +140,10 @@ export function Settings({
         document.getElementById('tab-' + next.id)?.focus()
     }
     const mounted = !!link && original !== route
+    useEffect(() => {
+        setOriginal('')
+        fail('')
+    }, [route, link?.pluginId])
     useEffect(() => {
         const button = document.getElementById('tab-' + tab)
         const reveal = () => button?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -210,7 +214,8 @@ export function Settings({
                 )}
                 {failure && <p role="alert">{failure}</p>}
                 {mounted ? (
-                    <FrameSlot client={client} route={route} kind="settings" onHost={openManager} />
+                    <FrameSlot client={client} route={route} kind="settings"
+                        onHost={() => void client.settings.open(route).catch((e) => fail(String(e)))} />
                 ) : (
                     panels[tab]
                 )}

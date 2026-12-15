@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { usePluginAppearance } from './pluginAppearance'
 import type { PluginClient, PluginSettingRoute, PluginDragRegion } from './sdk'
 
 export function visibleRegion(
@@ -29,6 +30,8 @@ export function FrameSlot({
     const ref = useRef<HTMLDivElement>(null)
     const [error, setError] = useState('')
     const [retry, setRetry] = useState(0)
+    const links = kind === 'settings' ? client.state.settings : client.state.pages
+    usePluginAppearance(error ? undefined : links?.find((link) => link.route === route)?.pluginId, 14)
     useLayoutEffect(() => {
         const node = ref.current!
         let failed = false

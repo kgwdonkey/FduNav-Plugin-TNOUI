@@ -729,8 +729,7 @@ async function run() {
         }
         log('Local package copies', installed.map((s) => s.name + ' ' + s.version).join(', '))
     }
-    const opt = process.env.FDU_DINING_TEST === 'yes'
-    await install(path.join(project, opt ? 'package-dining-opt-in.zip' : 'package.zip'), manifest.id, true)
+    await install(path.join(project, 'package.zip'), manifest.id, true)
     await ok('plugins.selectApplication(' + JSON.stringify(manifest.id) + ')')
     await reload()
     await show('.tn-launch')
@@ -843,7 +842,8 @@ async function run() {
     await wait(() => opened.length === 1, 'official link routed via host')
     assert.deepEqual(opened, ['https://my.fudan.edu.cn/simple_list/stqk'])
     assert.equal(meals.length, 0)
-    const diningAllowed = opt || !!manifest.accessPermissions?.includes('fudan-uis')
+    const diningAllowed = !!manifest.accessPermissions?.includes('fudan-uis')
+    assert.ok(diningAllowed)
     assert.equal(
         await view("document.querySelectorAll('.tn-meal-actions button').length"),
         diningAllowed ? 2 : 1

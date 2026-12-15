@@ -1,9 +1,7 @@
 import { resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { copyFile, readFile, writeFile } from 'node:fs/promises'
-import { build } from '../../FduNav-Desktop/node_modules/vite/dist/node/index.js'
-const root = fileURLToPath(new URL('..', import.meta.url))
-const host = resolve(root, '../FduNav-Desktop')
+import {root, host, vite} from './host.mjs'
+const {build} = await vite()
 await build({
     root,
     base: './',

@@ -105,6 +105,7 @@ export function Panel({
         }
         function move(e: PointerEvent) {
             if (!drag || e.pointerId !== drag.id) return
+            if (e.type === 'pointermove' && !(e.buttons & 1)) return finish(e)
             const next = panelAnchor(area, width, height, e.clientX - drag.dx, e.clientY - drag.dy)
             positions.set(id, next)
             paint(next)
@@ -120,7 +121,7 @@ export function Panel({
             }
         }
         function blur() {
-            finish()
+            if (drag && !bar.hasPointerCapture(drag.id)) finish()
         }
         arrange()
         const observer = new ResizeObserver(arrange)
