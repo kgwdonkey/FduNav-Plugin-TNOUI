@@ -16,6 +16,7 @@ import type { PluginClient } from './sdk'
 import { readDining, portal, type MealRow } from './campus'
 import type { LibraryCrowding } from '@host/shared/library'
 import { circledCourse, orderTodos } from './model'
+import { useShuttle } from './useShuttle'
 interface Snapshot {
     events: CalendarEvent[]
     table: Timetable | null
@@ -55,6 +56,8 @@ export function useCampusData(user: string | null, now: Date, client: PluginClie
     const mealSeq = useRef(0),
         mealPending = useRef(false)
     const [canReadMeals, authorize] = useState(false)
+    const [canReadSchedule, permitSchedule] = useState(false)
+    const shuttle = useShuttle(client, user, now, canReadSchedule)
     useEffect(() => {
         let alive = true
         void client
@@ -62,6 +65,10 @@ export function useCampusData(user: string | null, now: Date, client: PluginClie
             .then((r) => {
                 if (!alive || !r.ok) return
                 const own = r.data.installed.find((p) => p.manifest.id === client.pluginId)?.manifest
+                permitSchedule(
+                    !!own?.accessPermissions?.includes('net') &&
+                        !!own.hostPermissions?.includes('https://www.xyfw.fudan.edu.cn')
+                )
                 authorize(
                     !!own?.accessPermissions?.includes('fudan-uis') &&
                         !!own.accessPermissions.includes('net') &&
@@ -285,6 +292,7 @@ export function useCampusData(user: string | null, now: Date, client: PluginClie
         libraryUpdated: data.library.updatedAt,
         libBusy,
         refreshLibrary: () => refreshLibrary.current(),
+        shuttle,
         canReadMeals,
         checkMeal,
         dining: owner === user ? dining : { rows: [], busy: false, error: '', stamp: 0 },

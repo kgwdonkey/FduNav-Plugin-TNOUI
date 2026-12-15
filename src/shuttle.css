@@ -1,0 +1,360 @@
+.tn-app .tn-sites .tn-bus-tool {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    color: #f2c581;
+    padding: 3px 0;
+}
+.tn-app .tn-bus-icon {
+    display: inline-block;
+    flex: none;
+    color: inherit;
+    vertical-align: middle;
+}
+.tn-app .tn-geography .tn-pin[data-kind='校车站'] i {
+    background: #17242a;
+    color: #ffdb8c;
+    border: 1px solid #f5c278;
+    border-radius: 3px;
+    box-shadow: 0 1px 4px #000b;
+    width: 21px;
+    height: 21px;
+}
+.tn-app .tn-geography .tn-pin[data-kind='校车站'] b {
+    color: #ffe3a4;
+}
+.tn-app .tn-geography .tn-pin[data-kind='校车站'] span {
+    padding: 2px 6px;
+    font: 500 11px/15px var(--font-family-sans);
+    color: #ffe3b3;
+    border-color: #795e3f;
+    background: #1f2426ed;
+    box-shadow: 0 1px 4px #0009;
+    font-variant-numeric: tabular-nums;
+}
+.tn-app .tn-shuttle {
+    margin: 8px 0 10px;
+    padding: 10px;
+    background: linear-gradient(127deg, #14272c, #09191e);
+    border: 1px solid #386165;
+    border-left: 2px solid #d7ac69;
+    font: 400 13px/1.45 var(--font-family-sans);
+    text-align: left;
+    color: #d5e5e1;
+    min-width: 0;
+    container-type: inline-size;
+}
+.tn-app .tn-shuttle button {
+    border: 1px solid #3d6265;
+    border-radius: 1px;
+    background: #0c1d21;
+    line-height: 1.45;
+    font-size: 13px;
+    color: #b7ded8;
+    display: block;
+    min-width: 0;
+    padding: 4px 7px;
+    margin: 0;
+    white-space: normal;
+}
+.tn-app .tn-shuttle button:hover,
+.tn-app .tn-shuttle button:focus-visible {
+    color: #ffe89e;
+    background: #1e383a;
+    border-color: #91c0bc;
+}
+.tn-app .tn-shuttle button[aria-pressed='true'] {
+    border-color: #619793;
+    background: #1a383b;
+    color: #f8db98;
+    box-shadow: inset 0 -2px #6db2ad;
+}
+.tn-app .tn-shuttle .tn-bus-heading {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: #87dcd4;
+}
+.tn-shuttle .tn-bus-heading strong {
+    font-size: 15px;
+    color: inherit;
+}
+.tn-shuttle .tn-bus-heading span {
+    color: #96b7bd;
+    font-size: 12px;
+}
+.tn-app .tn-shuttle .tn-bus-heading button {
+    color: #e9c280;
+    margin-left: auto;
+}
+.tn-bus-routes,
+.tn-bus-days {
+    display: grid;
+    gap: 4px;
+    margin-top: 8px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.tn-bus-days {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.tn-app .tn-shuttle .tn-bus-routes button {
+    padding: 5px 2px;
+}
+.tn-app .tn-bus-routes strong {
+    color: inherit;
+    font-size: 14px;
+    font-weight: 600;
+}
+.tn-app .tn-bus-routes small {
+    display: block;
+    font-size: 11px;
+    line-height: 16px;
+    color: #97b7b7;
+    margin: 0;
+}
+.tn-app .tn-bus-routes [aria-pressed='true'] small {
+    color: #a9d5c2;
+}
+.tn-app .tn-shuttle .tn-bus-days button {
+    padding: 4px 1px;
+    font-size: 12px;
+}
+.tn-bus-next {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    justify-content: space-between;
+    padding: 9px 8px;
+    margin: 9px 0 5px;
+    background: #071418;
+    border: 1px solid #294647;
+}
+.tn-app .tn-bus-next strong,
+.tn-app .tn-bus-next small {
+    display: block;
+    color: #9cc6c7;
+    line-height: 1.5;
+    font-size: 11px;
+    white-space: nowrap;
+    margin: 0;
+}
+.tn-app .tn-bus-next strong {
+    font-size: 14px;
+    color: #d4e6e2;
+}
+.tn-bus-next time {
+    font: normal 25px/1.15 var(--ph);
+    color: #ffe091;
+    white-space: nowrap;
+    text-shadow: 0 0 7px #efc7792e;
+}
+.tn-bus-next > span {
+    color: #98dda3;
+    font-size: 12px;
+    text-align: right;
+    white-space: nowrap;
+}
+.tn-bus-list summary {
+    padding: 6px 1px;
+    cursor: pointer;
+    color: #addbd8;
+    font-size: 13px;
+}
+.tn-bus-list summary span {
+    float: right;
+    color: #d5c092;
+}
+.tn-bus-list > div {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(49px, 1fr));
+    gap: 3px;
+    padding: 2px 0 6px;
+}
+.tn-bus-list time {
+    background: #0b191b;
+    border: 1px solid #2a484d;
+    color: #c1e4df;
+    font: normal 12px/1.8 var(--ph);
+    text-align: center;
+}
+.tn-bus-list time[data-state='past'] {
+    color: #80969b;
+}
+.tn-bus-list time[data-state='next'] {
+    background: #273e39;
+    color: #ffe08f;
+    border-color: #deb46a;
+}
+.tn-app .tn-bus-source {
+    border-top: 1px solid #29494b;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    padding: 7px 0 1px;
+}
+.tn-app .tn-shuttle .tn-bus-source button {
+    font-size: 12px;
+    padding: 3px 5px;
+}
+.tn-app .tn-shuttle .tn-bus-source span {
+    font-size: 12px;
+    margin-right: auto;
+    color: #98b9ba;
+}
+.tn-app .tn-shuttle .tn-bus-note {
+    display: block;
+    margin: 6px 0 0;
+    font-size: 11.5px;
+    color: #9cb5b8;
+    white-space: normal;
+}
+.tn-app .tn-bus-warning {
+    font-size: 12px;
+    color: #f7b58c;
+    padding: 4px 0;
+}
+@container (max-width:290px) {
+    .tn-app .tn-shuttle .tn-bus-heading span {
+        display: none;
+    }
+    .tn-bus-next {
+        gap: 4px;
+        padding: 6px;
+    }
+    .tn-bus-next time {
+        font-size: 19px;
+    }
+    .tn-bus-next > span {
+        font-size: 11px;
+    }
+    .tn-app .tn-shuttle .tn-bus-source span {
+        width: 100%;
+    }
+}
+@media (max-height: 700px) {
+    .tn-app .tn-tools {
+        max-height: calc(100dvh - var(--hud) - 8px);
+        overflow: auto;
+        scrollbar-width: thin;
+    }
+}
+
+.tn-app .tn-sites .tn-gate-tool {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    color: #daa8ed;
+    padding: 3px 0;
+}
+.tn-app .tn-geography .tn-pin[data-gate='true'] i {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    background: #1b232f;
+    border: 1px solid #e9ae80;
+    color: #ffcfa6;
+    box-shadow: 0 1px 4px #07141c;
+    border-radius: 2px;
+}
+.tn-app .tn-geography .tn-pin[data-gate='true'] b {
+    color: #f9dbc0;
+}
+.tn-app .tn-geography .tn-pin[data-align='left'] {
+    transform: translate(calc(-100% + 10px), -12px);
+    flex-direction: row-reverse;
+}
+.tn-app .tn-geography .tn-pin[data-align='left'] span {
+    left: auto;
+    right: 0;
+}
+.tn-app .tn-geography .tn-pin[data-align='compact'] :is(b, span) {
+    display: none;
+}
+.tn-app .tn-geography .tn-pin[data-align='compact'] i {
+    transform: scale(0.85);
+}
+.tn-app .tn-geography .tn-pin[data-align='compact']:hover i,
+.tn-app .tn-geography .tn-pin[data-gate='true'][data-mark='true'] i {
+    background: #543b21;
+    color: #fff4b5;
+    border-color: #fff0ac;
+}
+.tn-app .tn-building-info {
+    display: grid;
+    gap: 5px;
+    margin: 8px 0;
+    color: #a4c4c7;
+    line-height: 1.55;
+    font-size: 12px;
+}
+.tn-app .tn-building-info div {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+}
+.tn-app .tn-building-info button {
+    font: 13px/1.45 var(--font-family-sans);
+    color: var(--aqua);
+    padding: 5px 9px;
+    background: #152a2f;
+    border: 1px solid #416564;
+}
+.tn-app .tn-building-info button:hover {
+    border-color: #a8ccba;
+    color: #f6e5a4;
+}
+.tn-app .tn-geography .tn-pin[data-kind='校车站'] i {
+    filter: none;
+}
+@media (max-width: 520px) {
+    .tn-app .tn-shuttle .tn-bus-next > span {
+        font-size: 11px;
+    }
+    .tn-app .tn-shuttle .tn-bus-next {
+        gap: 4px;
+        padding: 8px 5px;
+    }
+}
+
+.tn-app .tn-geography[data-gates='true'] .tn-pin[data-gate='true'] {
+    transform: translate(-9px, -9px);
+    width: 18px;
+    height: 18px;
+    overflow: visible;
+    z-index: 2;
+}
+.tn-app .tn-geography[data-gates='true'] .tn-pin[data-gate='true'] i {
+    position: relative;
+    z-index: 2;
+}
+.tn-app .tn-geography[data-gates='true'] .tn-pin[data-gate='true'] b {
+    position: absolute;
+    padding: 0 4px;
+    color: #f4dec0;
+    background: #101e23ec;
+    border: 1px solid #796649;
+    font: 500 13px/18px var(--font-family-sans);
+    pointer-events: auto;
+}
+.tn-app .tn-pin .tn-door-leader {
+    position: absolute;
+    left: 9px;
+    top: 9px;
+    overflow: visible;
+    pointer-events: none;
+    stroke: #ffcf92;
+    stroke-width: 1.2;
+}
+.tn-app .tn-geography[data-gates='true'] .tn-pin[data-gate='true']:hover b {
+    border-color: #dfbe75;
+    color: #ffedaf;
+}
+.tn-geography[data-gates='true'] .tn-road-name {
+    opacity: 0.74;
+    z-index: 0;
+}

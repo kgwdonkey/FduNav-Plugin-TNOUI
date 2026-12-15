@@ -17,6 +17,9 @@ import './launch.css'
 import './terminal.css'
 import './paper.css'
 import './windows.css'
+import './survey.css'
+import './shuttle.css'
+import './mapAgenda.css'
 
 class Recovery extends Component<{ client: PluginClient; children: ReactNode }, { failed: boolean }> {
     state = { failed: false }

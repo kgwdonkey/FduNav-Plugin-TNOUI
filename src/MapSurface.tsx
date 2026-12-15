@@ -1,0 +1,227 @@
+import { BusIcon } from './ShuttlePanel'
+import { useState } from 'react'
+import type { Size } from './camera'
+import { mapScale, maps, siteIds, siteTitles, type Site } from './atlas'
+import type { Nav } from './ui'
+
+// Decode just the detail tiles intersecting the viewport, with bleed on each
+// edge and a continuous low-resolution plate while a neighbouring tile loads.
+export function SurveyLayer({
+    site,
+    air,
+    k,
+    tilt,
+    x,
+    y,
+    size
+}: {
+    site: Site
+    air: boolean
+    k: number
+    tilt: number
+    x: number
+    y: number
+    size: Size
+}) {
+    const stem = './atlas/' + site + '-' + (air ? 'air' : 'plan')
+    const tiles = []
+    if (k * window.devicePixelRatio > 0.82) {
+        for (let i = 0; i < 4; i++)
+            for (let j = 0; j < 4; j++) {
+                const left = x + (i * 768 - 750) * k,
+                    top = y + (j * 704 - 710) * k * tilt
+                if (
+                    left > size.width + 110 ||
+                    left + 768 * k < -110 ||
+                    top > size.height + 110 ||
+                    top + 704 * k * tilt < -110
+                )
+                    continue
+                const src = stem + '-' + i + j + '.webp'
+                tiles.push(
+                    <img
+                        key={src}
+                        src={src}
+                        alt=""
+                        draggable={false}
+                        decoding="async"
+                        style={{ left: 768 * i - 0.5, top: 704 * j - 0.5, width: 769, height: 705 }}
+                    />
+                )
+            }
+    }
+    return (
+        <div
+            className="tn-survey"
+            style={{ width: 3072, height: 2816, transform: 'scale(' + k + ',' + k * tilt + ')' }}
+            aria-hidden
+        >
+            <img key={stem} src={stem + '.webp'} alt="" className="tn-plate" draggable={false} />
+            {tiles}
+        </div>
+    )
+}
+const officialMaps: Record<Site, string> = {
+    handan: '_t315/ef/9d/c6542a782237',
+    jiangwan: 'c9/cb/c43607a641483',
+    fenglin: 'c9/cc/c43607a641484',
+    zhangjiang: 'c9/ca/c43607a641482'
+}
+export function MapLinks({ id }: { id: Site }) {
+    const [error, show] = useState('')
+    async function open(url: string) {
+        show('')
+        try {
+            const response = await window.plugins!.openLink(url)
+            if (response.ok) return
+        } catch {}
+        show('未能在浏览器打开，请检查网络。')
+    }
+    return (
+        <div className="tn-atlas-links">
+            <button
+                type="button"
+                title="复旦大学四校区航拍图集"
+                onClick={() => open('https://m.thepaper.cn/baijiahao_7152818')}
+            >
+                校园航拍 ↗
+            </button>
+            <button
+                type="button"
+                title={'复旦基建处 · ' + siteTitles[id] + '校区地图'}
+                onClick={() => open('https://jijian.fudan.edu.cn/' + officialMaps[id] + '/page.htm')}
+            >
+                校方地图 ↗
+            </button>
+            {error && <small role="alert">{error}</small>}
+        </div>
+    )
+}
+export function SiteStrip({
+    nav,
+    detail,
+    air,
+    toggleAir,
+    bus,
+    isBus,
+    gates,
+    toggleGates,
+    fit
+}: {
+    nav: Nav
+    detail: boolean
+    air: boolean
+    toggleAir: () => void
+    bus: () => void
+    isBus: boolean
+    gates: boolean
+    toggleGates: () => void
+    fit: () => void
+}) {
+    return (
+        <div className="tn-sites">
+            <div className="tn-sites-row" role="group" aria-label="校区近景">
+                {siteIds.map((id) => (
+                    <button
+                        key={id}
+                        data-site={id}
+                        title={siteTitles[id] + '校区 · ' + maps[id].places.length + ' 处地点'}
+                        aria-label={'进入' + siteTitles[id] + '校区'}
+                        aria-pressed={detail && id === nav.site}
+                        onClick={() => nav.enter(id)}
+                    >
+                        {siteTitles[id]}
+                    </button>
+                ))}
+            </div>
+            {detail && (
+                <button
+                    className="tn-air-switch"
+                    title={air ? '还原正上方平面视图' : '立体建筑为示意模型'}
+                    aria-label="切换俯视角度"
+                    aria-pressed={air}
+                    onClick={toggleAir}
+                >
+                    <svg
+                        viewBox="0 0 20 20"
+                        width="15"
+                        height="15"
+                        stroke="currentColor"
+                        fill="none"
+                        strokeWidth="1.5"
+                        aria-hidden
+                    >
+                        <path d="M2 6l8-4 8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4" />
+                    </svg>
+                    {air ? '平面图' : '斜俯视'}
+                </button>
+            )}
+            {detail && (
+                <button className="tn-fit-campus" aria-label="校区全景" title="缩放至整座校区" onClick={fit}>
+                    校区全景
+                </button>
+            )}
+
+            {detail && (
+                <button
+                    className="tn-gate-tool"
+                    title="只看校园出入口，再次点击还原"
+                    aria-pressed={gates}
+                    aria-label="仅看校门"
+                    onClick={toggleGates}
+                >
+                    <GateIcon />
+                    校门
+                </button>
+            )}
+            <button
+                className="tn-bus-tool"
+                aria-label="查询校车班次"
+                title="查看本校区的下一班校车"
+                aria-pressed={isBus}
+                onClick={bus}
+            >
+                <BusIcon />
+                校车
+            </button>
+        </div>
+    )
+}
+
+export function MapKey({ site, air, k }: { site: Site; air: boolean; k: number }) {
+    const { metres, width } = mapScale(site, k)
+    return (
+        <div className="tn-map-key">
+            <svg viewBox="0 0 24 32" width="22" height="30" aria-label="上北" role="img">
+                <path d="M12 1L22 26 12 21 2 26Z" fill="#f0e6ca" />
+                <path d="M12 1L22 26 12 21Z" fill="#4ba5a0" />
+                <path d="M1 17H23 M12 21V31" stroke="#91ded9" />
+            </svg>
+            <span>
+                <b>{siteTitles[site]}校区</b>
+                <small>{air ? '斜俯视示意' : '平面示意'}</small>
+            </span>
+            <span className="tn-map-scale">
+                ≈ {metres} m<i style={{ width }} />
+            </span>
+        </div>
+    )
+}
+
+export function GateIcon() {
+    return (
+        <svg
+            aria-hidden
+            width="16"
+            height="16"
+            viewBox="0 0 20 20"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            fill="none"
+            strokeLinecap="square"
+            strokeLinejoin="round"
+        >
+            <path d="M2 17h16M4 16V7h12v9M2 7l8-4 8 4M7 16v-6h6v6M9 5h2" />
+        </svg>
+    )
+}

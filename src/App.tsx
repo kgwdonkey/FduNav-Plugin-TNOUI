@@ -1,7 +1,9 @@
 import { Launch, firstLaunch } from './Launch'
 import { CardSession, CampusCardWidget } from './Card'
 import { readDesk, saveDesk, ownerKey } from './session'
-import { initial, type Camera } from './camera'
+import type { Camera } from './camera'
+import { initialViews, type Site } from './atlas'
+import { byName } from './model'
 import type { Cameras } from './Map'
 import { HintLayer } from './Hint'
 import { useLayoutEffect, useState, useEffect, useCallback, useRef, useMemo, type ReactNode } from 'react'
@@ -140,6 +142,9 @@ export function App({ client, services: api }: { client: PluginClient; services:
     const [sidebar, items] = useState(readSidebarItems)
     const [layout, setLayout] = useState<Layout>(saved.layout)
     const [detail, setDetail] = useState(saved.detail)
+    const [site, setSite] = useState<Site>(saved.site)
+    const [air, setAir] = useState(saved.air)
+    const [trip, setTrip] = useState<Nav['trip']>()
     const [selected, select] = useState(saved.selected)
     const [focusId, focusMap] = useState(0)
     const [hidden, hide] = useState(saved.hidden)
@@ -242,6 +247,8 @@ export function App({ client, services: api }: { client: PluginClient; services:
             tab,
             layout,
             detail,
+            site,
+            air,
             selected,
             hidden,
             labels,
@@ -293,7 +300,21 @@ export function App({ client, services: api }: { client: PluginClient; services:
     }, [])
     useEffect(() => {
         saveCurrent.current()
-    }, [owner, route, tab, layout, detail, selected, hidden, labels, cameras, managerTab, hasAccess])
+    }, [
+        owner,
+        route,
+        tab,
+        layout,
+        detail,
+        site,
+        air,
+        selected,
+        hidden,
+        labels,
+        cameras,
+        managerTab,
+        hasAccess
+    ])
     const openHost = useCallback(() => {
         saveCurrent.current()
         void client.window.openPluginManager().catch((e) => report(String(e)))
@@ -307,7 +328,10 @@ export function App({ client, services: api }: { client: PluginClient; services:
         setSearch(false)
         report('')
         if (next !== route || home) expand(false)
-        if (next !== 'area') select('')
+        if (next !== 'area') {
+            select('')
+            setTrip(undefined)
+        }
         if (next !== 'dashboard') hide(true)
         setNotice(null)
         setMail(null)
@@ -392,7 +416,17 @@ export function App({ client, services: api }: { client: PluginClient; services:
         if (next === 'decisions') setDetail(true)
         void client.storage.set('layout', next).catch(() => report('布局偏好未能保存。'))
     }
+    function enter(id: Site, keepInset = false) {
+        prepare('dashboard')
+        page('dashboard')
+        hide(!keepInset)
+        setSite(id)
+        setDetail(true)
+    }
     const nav: Nav = {
+        site,
+        trip,
+        enter,
         go,
         toggle,
         layout: homeLayout,
@@ -545,7 +579,10 @@ export function App({ client, services: api }: { client: PluginClient; services:
         if (changed) {
             positions.current.clear()
             deskScroll.current = { scroll: 0, folds: [] }
-            setCameras({ local: initial(true), city: initial(false) })
+            setCameras(initialViews())
+            setSite('handan')
+            setAir(false)
+            setTrip(undefined)
             setDetail(true)
             setLabels(true)
             toTab(need ?? 'general')
@@ -594,21 +631,29 @@ export function App({ client, services: api }: { client: PluginClient; services:
         window.addEventListener('keydown', onKey)
         return () => window.removeEventListener('keydown', onKey)
     })
-    function locate(place: string, isLocal: boolean) {
+    function locate(place: string, isLocal: boolean, intent?: Nav['trip']) {
         prepare('dashboard')
         page('dashboard')
         hide(true)
-        setDetail(isLocal)
+        const target = byName.get(place)
+        if (target?.site) setSite(target.site)
+        else if (target?.id) setSite(target.id)
+        setDetail(target ? !target.id : isLocal)
         select(place)
+        setTrip(intent)
         focusMap((n) => n + 1)
     }
     const mapProps = {
+        air,
+        toggleAir: () => setAir((v) => !v),
         data,
         nav,
         detail,
         selected,
         select: (name: string) => {
             if (name) {
+                const target = byName.get(name)
+                if (target?.id) setSite(target.id)
                 clearWindow()
             } else if (selected) {
                 hide(true)

@@ -1,0 +1,228 @@
+/* Local survey plates share one projection. Decoded tiles overlap by
+   one source pixel; pointer events always reach the vector layers. */
+.tn-survey {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: top left;
+    pointer-events: none;
+    overflow: hidden;
+    background: #172733;
+    user-select: none;
+}
+.tn-survey img {
+    display: block;
+    margin: 0;
+    padding: 0;
+    position: absolute;
+    max-width: none;
+    max-height: none;
+    pointer-events: none;
+}
+.tn-survey .tn-plate {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+.tn-survey::after {
+    position: absolute;
+    content: '';
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(125deg, #0c163a12, #12111c00 65%, #2f142313);
+    box-shadow: inset 0 0 90px #040813aa;
+}
+.tn-app .tn-tools {
+    grid-template-columns: repeat(2, 37px);
+    gap: 2px;
+    box-shadow:
+        0 0 0 1px #071011,
+        0 5px 14px #081318a6;
+}
+.tn-app .tn-tools > .tn-sites {
+    grid-column: 1/-1;
+    display: grid;
+    gap: 2px;
+}
+.tn-sites-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px;
+}
+.tn-app .tn-sites button,
+.tn-app .tn-site-tabs button,
+.tn-app .tn-atlas-links button {
+    background: linear-gradient(180deg, #13292e, #09181f);
+    border: 1px solid #45676a;
+    color: #b8d8d5;
+    padding: 4px 0;
+    font: 500 12px/1.45 var(--font-family-sans);
+    border-radius: 1px;
+}
+.tn-app .tn-sites button[aria-pressed='true'],
+.tn-app .tn-lookup .tn-site-tabs button[aria-pressed='true'],
+.tn-app .tn-inset .tn-site-tabs button[aria-pressed='true'] {
+    background: #1e3d3d;
+    color: var(--gold);
+    border-color: #8bc9bb;
+    box-shadow: inset 0 -2px var(--aqua);
+}
+.tn-app .tn-sites .tn-air-switch {
+    color: var(--amber);
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 5px;
+}
+.tn-app .tn-sites .tn-air-switch[aria-pressed='true'] {
+    background: #30251b;
+    border-color: #d1a565;
+    box-shadow: none;
+}
+.tn-app .tn-tools button:hover,
+.tn-app .tn-site-tabs button:hover,
+.tn-app .tn-atlas-links button:hover {
+    color: var(--gold);
+    border-color: var(--aqua);
+}
+.tn-app .tn-tools .tn-map-toggle {
+    min-height: 27px;
+    padding: 4px 1px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+}
+.tn-app .tn-tools .tn-map-toggle .icon {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+}
+.tn-app .tn-site-tabs {
+    display: flex;
+    gap: 4px;
+    padding: 4px 9px 7px;
+}
+.tn-app .tn-site-tabs button {
+    min-width: 0;
+    flex: 1;
+    white-space: nowrap;
+}
+.tn-app .tn-inset .tn-site-tabs {
+    padding: 6px 0 0;
+}
+.tn-app .tn-inset-main > div button {
+    font-size: 12px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+.tn-app .tn-atlas-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 7px 0 4px;
+    border-top: 1px dotted #43605d;
+    margin-top: 6px;
+}
+.tn-app .tn-atlas-links button {
+    flex: 1 1 auto;
+    color: var(--ice);
+    padding: 4px 7px;
+}
+.tn-app .tn-atlas-links small {
+    display: block;
+    width: 100%;
+    color: var(--red);
+}
+.tn-geography[data-projection='air'] .tn-streets path:not(.tn-road-over, .tn-road-active, .tn-road-case) {
+    opacity: 0.38;
+}
+.tn-geography[data-projection='air'] .tn-streets .tn-lanes {
+    display: none;
+}
+.tn-app .tn-geography .tn-road-name {
+    color: #f6da9b;
+}
+.tn-lookup .tn-results small {
+    color: #85cfc8;
+}
+@media (max-height: 640px) {
+    .tn-app .tn-tools .tn-sites button {
+        padding-block: 2px;
+    }
+    .tn-app .tn-tools small {
+        padding-block: 2px;
+    }
+    .tn-app .tn-tools .tn-key {
+        height: 25px;
+    }
+    .tn-app .tn-tools {
+        max-height: calc(100dvh - var(--hud) - 8px);
+        overflow: auto;
+        scrollbar-width: thin;
+    }
+}
+
+.tn-map-key {
+    position: absolute;
+    left: 9px;
+    bottom: 10px;
+    z-index: 2;
+    pointer-events: none;
+    display: flex;
+    gap: 11px;
+    align-items: center;
+    padding: 6px 12px 6px 8px;
+    background: linear-gradient(105deg, #122528f2, #071118ed);
+    color: #b9d8db;
+    border: 1px solid #628483;
+    box-shadow:
+        0 0 0 2px #071216,
+        0 3px 10px #10171782;
+    font: 500 12px/1.35 var(--font-family-sans);
+}
+.tn-map-key span {
+    display: grid;
+    gap: 2px;
+}
+.tn-map-key b {
+    color: #f4e6ba;
+    font-size: 14px;
+    letter-spacing: 0.12em;
+}
+.tn-map-key small {
+    font-size: 11px;
+    color: #92cec9;
+    letter-spacing: 0.07em;
+}
+.tn-map-key .tn-map-scale {
+    text-align: center;
+    justify-items: center;
+    font-variant-numeric: tabular-nums;
+    color: #cfdedb;
+}
+.tn-map-scale i {
+    height: 6px;
+    border: 1px solid #98c2bf;
+    background: linear-gradient(90deg, #9ecac6 25%, transparent 25% 50%, #9ecac6 50% 75%, transparent 75%);
+}
+.tn-app .tn-place .tn-site-address {
+    font-size: 13px;
+    white-space: normal;
+    line-height: 1.5;
+    color: #b7caca;
+}
+@media (max-width: 995px), (max-height: 560px) {
+    .tn-map-key {
+        display: none;
+    }
+}
+
+.tn-app .tn-tools .tn-sites .tn-fit-campus {
+    color: #99e5db;
+    padding-block: 3px;
+}
+.tn-geography .tn-pin b {
+    max-width: 155px;
+}

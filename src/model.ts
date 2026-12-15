@@ -1,6 +1,8 @@
+import { routeQuery } from './shuttle.ts'
+import { departureStop } from './stops.ts'
 import { roomsOf } from './schedule.ts'
-import { streets } from './roads.ts'
-import points from './places.json' with { type: 'json' }
+import { maps, siteIds, siteTitles, type Site, type Place } from './atlas.ts'
+export type { Place } from './atlas.ts'
 import type { CalendarOccurrence } from '@host/shared/calendar'
 import type { PluginPageLink } from '@host/shared/plugins'
 import type { Todo } from '@host/shared/todos'
@@ -22,73 +24,28 @@ export const districts = [
 ] as const
 export const grounds = [
     [782, 181, '邯 郸 校 区', 34, -18],
-    [748, 712, '邯 郸 路', 17, -19],
     [1400, 218, '东 区', 28, -20],
     [189, 185, '北 区', 33, -18],
-    [621, 1290, '南 区', 35, -16],
-    [1091, 1090, '国 年 路', 16, 61]
+    [621, 1290, '南 区', 35, -16]
 ] as const
-export type Place = {
-    name: string
-    x: number
-    y: number
-    zone: string
-    kind: string
-    aliases?: string
-    outline?: number[]
-    approx?: boolean
-    id?: string
-    address?: string
+export const campuses: Place[] = (
+    [
+        { id: 'handan', name: '邯郸校区', x: 870, y: 290, address: '邯郸路220号' },
+        { id: 'jiangwan', name: '江湾校区', x: 880, y: 141, address: '淞沪路2005号' },
+        { id: 'fenglin', name: '枫林校区', x: 697, y: 670, address: '医学院路138号' },
+        { id: 'zhangjiang', name: '张江校区', x: 1178, y: 693, address: '张衡路825号' }
+    ] as const
+).map((p) => ({ ...p, kind: '校区', zone: '上海' }))
+export function priority(p: Place) {
+    if (p.id) return 0
+    const rank = maps[p.site ?? 'handan'].major.indexOf(p.name)
+    return rank >= 0 ? rank : p.kind === '宿舍' || /号楼$/.test(p.name) ? 100 : 50
 }
-export const campuses = [
-    { id: 'handan', name: '邯郸校区', x: 870, y: 290, address: '邯郸路220号' },
-    { id: 'jiangwan', name: '江湾校区', x: 880, y: 141, address: '淞沪路2005号' },
-    { id: 'fenglin', name: '枫林校区', x: 697, y: 670, address: '医学院路138号' },
-    { id: 'zhangjiang', name: '张江校区', x: 1178, y: 693, address: '张衡路825号' }
-].map((p) => ({ ...p, kind: '校区', zone: '上海' }))
-const important = [
-    '光华楼',
-    '第三教学楼',
-    '理科图书馆',
-    '逸夫楼',
-    '第二教学楼',
-    '第四教学楼',
-    '第一教学楼',
-    '第五教学楼',
-    '第六教学楼',
-    '旦苑',
-    '校医院',
-    '复旦大学站',
-    '正大体育馆',
-    '北区食堂',
-    '南区食堂',
-    '新闻学院教学楼',
-    '本部正门',
-    '相辉堂',
-    '文科图书馆',
-    '化学楼',
-    '老校门',
-    '北区体育馆',
-    '光华楼前草坪',
-    '南区正门',
-    '学生活动中心',
-    '东区艺术馆',
-    '本部东门',
-    '北区南门',
-    '文科楼',
-    '燕园',
-    '南区游泳馆'
+export const locations: Place[] = maps.handan.places
+export const allPlaces: Place[] = [
+    ...campuses,
+    ...siteIds.flatMap((id) => [...maps[id].places, ...maps[id].streets])
 ]
-export const priority = (p: Place) =>
-    p.id
-        ? 0
-        : important.includes(p.name)
-          ? important.indexOf(p.name)
-          : p.kind === '宿舍' || /号楼$/.test(p.name)
-            ? 100
-            : 50
-export const locations: Place[] = points.slice().sort((a, b) => priority(a) - priority(b))
-export const allPlaces: Place[] = [...campuses, ...locations, ...streets]
 export const byName = new Map(allPlaces.map((p) => [p.name, p]))
 const normal = (s: string) =>
     s
@@ -99,54 +56,156 @@ const normal = (s: string) =>
         .replace(/([南北东])区(?:学生)?(?:公寓|宿舍)/, '$1区')
 const keywords = allPlaces.map((p) => ({
     p,
-    keys: [p.name, ...(p.aliases?.split(' ') ?? []), p.address ?? ''].filter(Boolean).map(normal)
+    keys: [
+        p.name,
+        p.label ?? '',
+        ...(p.aliases?.split(' ') ?? []),
+        p.address ?? '',
+        ...(p.gate ? ['校门', '入口'] : [])
+    ]
+        .filter(Boolean)
+        .map(normal)
 }))
 const matchers = keywords
-    .filter(({ p }) => !p.id && p.kind !== '校内道路')
-    .flatMap(({ p, keys }) => keys.map((k) => ({ k, p })))
+    .filter(({ p }) => !p.id && !p.kind.endsWith('道路') && p.kind !== '校车站' && !p.gate)
+    .flatMap(({ p, keys }) =>
+        keys
+            .filter(
+                (k) =>
+                    k.length >= 2 &&
+                    ![
+                        '图书馆',
+                        '食堂',
+                        '办公楼',
+                        '教学楼',
+                        '自习室',
+                        '篮球场',
+                        '宿舍',
+                        '学生宿舍',
+                        '餐厅',
+                        '大门',
+                        '校车站'
+                    ].includes(k)
+            )
+            .map((k) => ({ p, k }))
+    )
     .sort((a, b) => b.k.length - a.k.length)
-export function building(value: string) {
-    if (/张江|江湾|枫林/.test(value)) return
-    const place = normal(value).replace(/^邯郸(校区)?/, '')
-    const standard = place.match(/^h([1-6])\d{3,4}(?=$|[^0-9])/i)
-    if (standard) return byName.get('第' + '一二三四五六'[Number(standard[1]) - 1] + '教学楼')
-    if (/^h[gd][xdfz]\d{2,}/i.test(place)) return byName.get('光华楼')
-    return matchers.find(({ k }) => !/^h\d$/.test(k) && place.includes(k))?.p
+const abbreviations: Record<string, [Site, string]> = {
+    h1: ['handan', '第一教学楼'],
+    h2: ['handan', '第二教学楼'],
+    h3: ['handan', '第三教学楼'],
+    h4: ['handan', '第四教学楼'],
+    h5: ['handan', '第五教学楼'],
+    h6: ['handan', '第六教学楼'],
+    hgd: ['handan', '光华楼'],
+    hgx: ['handan', '光华楼'],
+    hgdz: ['handan', '光华楼东主楼'],
+    hgxz: ['handan', '光华楼西主楼'],
+    hgdf: ['handan', '光华楼东辅楼'],
+    hgxf: ['handan', '光华楼西辅楼'],
+    ja: ['jiangwan', '江湾A教学楼'],
+    jb: ['jiangwan', '江湾智华楼'],
+    f1: ['fenglin', '枫林第一教学楼'],
+    f2: ['fenglin', '枫林第二教学楼'],
+    z2: ['zhangjiang', '张江第二教学楼']
 }
-export function findPlaces(query: string, kind = '全部') {
-    let q = normal(query)
-    const known = building(q)
-    if (known && (/\d{2,}$/.test(q) || /^h[1-6]\d{3}/.test(q)) && !q.includes('区')) q = normal(known.name)
+function explicitSite(q: string) {
+    return siteIds.find((id) => q.includes(siteTitles[id]))
+}
+export function building(value: string) {
+    const q = normal(value)
+    if (!q) return
+    const named = explicitSite(q)
+    const local = named ? q.replace(siteTitles[named], '').replace(/^校区/, '') : q
+    const room = local.match(/^(h[g][dx][zf]?|h[1-6]|j[ab]|f[12]|z2)\d{2,5}(?!\d)/i)
+    const code = room && abbreviations[room[1]]
+    if (code) return !named || named === code[0] ? byName.get(code[1]) : undefined
+    if (/^[hjfz][a-z0-9]{1,5}\d/i.test(local)) return
+    const exact = byName.get(value)
+    if (exact && !exact.id && !exact.kind.endsWith('道路')) return exact
+    const withoutRoom = normal(value).replace(/\d+室?$/, '')
+    if (!named && withoutRoom.startsWith('光华楼') && byName.has(withoutRoom)) return byName.get(withoutRoom)
+    if (named)
+        return matchers.find(
+            ({ k, p }) =>
+                p.site === named &&
+                (q.includes(k) || local.includes(k) || normal(p.name) === siteTitles[named] + local)
+        )?.p
+    // Keep unqualified traditional shorthand scoped to Handan. Unique,
+    // campus-specific names (e.g. 康泉图书馆) work without a prefix too.
+    const handan = matchers.find(
+        ({ k, p }) => p.site === 'handan' && !/^[a-z]{1,3}\d?$/.test(k) && q.includes(k)
+    )
+    const other = matchers.find(
+        ({ k, p }) => p.site !== 'handan' && k.length >= 3 && !/^\d+号楼$/.test(k) && q.includes(k)
+    )
+    return other && (!handan || other.k.length > handan.k.length) ? other.p : handan?.p
+}
+export function findPlaces(query: string, kind = '全部', filter?: Site, prefer?: Site) {
+    const q = normal(query)
+    if (kind === '全部' || kind === '校车站') {
+        const route = routeQuery(q)
+        if (route) {
+            const stop = departureStop(route.from, route.to)
+            return stop ? [byName.get(stop.name)!] : []
+        }
+    }
+    const named = explicitSite(q)
+    const site = named ?? filter
+    const stem = named ? q.replace(siteTitles[named], '').replace(/^校区/, '') : q
+    const gateQuery = ['校门', '入口门', '各校门'].includes(stem)
+    const roadsQuery = ['道路', '路名', '校园道路'].includes(stem)
+    const known = q ? building(q) : undefined
+    const fav = named ?? filter ?? prefer
+    const matches = (s: string) =>
+        s === q || (!!named && !!stem && (s === stem || s === siteTitles[named] + stem))
     return keywords
-        .filter(({ p }) => kind === '全部' || p.kind === kind)
+        .filter(
+            ({ p }) =>
+                (kind === '全部' ||
+                    p.kind === kind ||
+                    (kind === '校门' && p.gate) ||
+                    (kind === '道路' && p.kind.endsWith('道路'))) &&
+                (!gateQuery || p.gate) &&
+                (!roadsQuery || p.kind.endsWith('道路')) &&
+                (!site || p.site === site || p.id === site)
+        )
         .map(({ p, keys }) => {
-            const score = !q
-                ? 1
-                : keys.includes(q)
-                  ? 0
-                  : keys.some((s) => s.startsWith(q))
-                    ? 1
-                    : keys.some((s) => s.includes(q))
-                      ? 2
-                      : normal(p.zone + p.kind + p.name).includes(q)
-                        ? 3
-                        : 9
+            const localAlias = fav && p.site === fav && keys.some((k) => k === q || k === siteTitles[fav] + q)
+            const score =
+                !q || gateQuery || roadsQuery
+                    ? 2
+                    : !stem && p.id === named
+                      ? -4
+                      : normal(p.name) === q
+                        ? fav && p.site !== fav
+                            ? -1
+                            : -3
+                        : localAlias
+                          ? -2
+                          : keys.some(matches) || known === p
+                            ? 0
+                            : keys.some((s) => s.startsWith(q) || (!!named && !!stem && s.startsWith(stem)))
+                              ? 1
+                              : keys.some((s) => s.includes(q) || (!!named && !!stem && s.includes(stem)))
+                                ? 2
+                                : normal(p.zone + p.kind + p.name).includes(q)
+                                  ? 3
+                                  : 9
             return { p, score }
         })
-        .filter((e) => e.score < 9)
+        .filter((item) => item.score < 9)
         .sort(
             (a, b) =>
                 a.score - b.score ||
+                Number(b.p.site === prefer) - Number(a.p.site === prefer) ||
                 priority(a.p) - priority(b.p) ||
                 a.p.name.localeCompare(b.p.name, 'zh-CN', { numeric: true })
         )
-        .map((e) => e.p)
+        .map((item) => item.p)
 }
 export function campusOf(location: string) {
-    return (
-        campuses.find((c) => location.includes(c.name.slice(0, 2)))?.id ??
-        (building(location) ? 'handan' : null)
-    )
+    return explicitSite(location) ?? building(location)?.site ?? null
 }
 export function orderTodos(list: Todo[]) {
     return list

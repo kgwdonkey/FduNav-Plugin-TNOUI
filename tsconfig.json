@@ -12,6 +12,7 @@
     "noEmit": true,
     "types": [],
     "paths": {
+      "pdfjs-dist": ["../FduNav-Desktop/node_modules/pdfjs-dist"],
       "@host/*": ["../FduNav-Desktop/src/*"],
       "react": ["../FduNav-Desktop/node_modules/@types/react/index.d.ts"],
       "react/jsx-runtime": ["../FduNav-Desktop/node_modules/@types/react/jsx-runtime.d.ts"],

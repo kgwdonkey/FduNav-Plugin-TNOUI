@@ -1,6 +1,21 @@
+import {
+    maps,
+    siteTitles,
+    siteIds,
+    roofY,
+    footprint,
+    containsPoint,
+    surveyBounds,
+    type Site,
+    type View
+} from './atlas'
+import { BusIcon } from './ShuttlePanel'
+import { stopByName } from './stops'
+import { nearestDeparture, routeQuery } from './shuttle'
+import { GateIcon, MapKey, MapLinks, SurveyLayer, SiteStrip } from './MapSurface'
 import { Panel } from './Window'
 import { Streets, NearRoad } from './Streets'
-import { roadByName, roadAt } from './roads'
+import { gateLabels, roadByName, roadAt, type MapPin } from './roads'
 import { PlaceInfo, placeBadge } from './PlaceInfo'
 import { halls } from './campus'
 import { useRef, useState, useEffect, useLayoutEffect, useMemo, type PointerEvent } from 'react'
@@ -8,7 +23,6 @@ import {
     building,
     campusOf,
     campuses,
-    locations,
     districts,
     grounds,
     byName,
@@ -17,14 +31,17 @@ import {
     type Place
 } from './model'
 import { edgeSpeed } from './edge'
-import { roomsOf } from './schedule'
+import { agendaSize, indexMapAgenda } from './mapAgenda'
+import { DailyLocationList, PinTimes } from './MapAgendaView'
 import { atlas, base, bounds, initial, pan, zoomAt, wheelPixels, clamp, type Camera, type XY } from './camera'
 import { Icon, Key, type BoardProps } from './ui'
 import { when } from './data'
 import { WeatherWidget } from '@host/renderer/src/WeatherWidget'
 
-export type Cameras = { local: Camera; city: Camera }
+export type Cameras = Record<View, Camera>
 interface MapProps extends BoardProps {
+    air: boolean
+    toggleAir: () => void
     detail: boolean
     onDetail: (value: boolean) => void
     selected: string
@@ -50,22 +67,31 @@ const categories = [
     '运动园景',
     '出入口',
     '宿舍',
-    '校内道路',
+    '校车站',
+    '校门',
+    '道路',
     '校区'
 ]
 function PlaceSearch({ nav, search }: { nav: BoardProps['nav']; search: (v: boolean) => void }) {
     const [q, input] = useState(''),
         [kind, filter] = useState('全部'),
         [idx, index] = useState(0)
-    const list = useMemo(() => findPlaces(q, kind), [q, kind])
+    const [filterSite, filterCampus] = useState<Site>()
+    const list = useMemo(() => findPlaces(q, kind, filterSite, nav.site), [q, kind, filterSite, nav.site])
+    const current = Math.min(idx, Math.max(0, list.length - 1))
     const ref = useRef<HTMLDivElement>(null)
     const choose = (p: Place) => {
         search(false)
-        nav.locate(p.name, !p.id)
+        const query = routeQuery(q)
+        nav.locate(
+            p.name,
+            !p.id,
+            query && stopByName.has(p.name) ? { to: query.to, day: 'today' } : undefined
+        )
     }
     useLayoutEffect(() => {
         if (ref.current) ref.current.scrollTop = 0
-    }, [q, kind])
+    }, [q, kind, filterSite])
     useLayoutEffect(() => {
         ref.current?.children[idx]?.scrollIntoView({ block: 'nearest' })
     }, [idx])
@@ -83,7 +109,7 @@ function PlaceSearch({ nav, search }: { nav: BoardProps['nav']; search: (v: bool
             <input
                 autoFocus
                 type="search"
-                placeholder="搜楼名、教室号、光华大道…"
+                placeholder="搜楼名、教室号、校车或邯郸到江湾…"
                 aria-label="检索校园地点"
                 value={q}
                 onChange={(e) => {
@@ -99,7 +125,7 @@ function PlaceSearch({ nav, search }: { nav: BoardProps['nav']; search: (v: bool
                     if (!list.length) return
                     if (e.key === 'Enter') {
                         e.preventDefault()
-                        choose(list[idx])
+                        choose(list[current])
                     }
                     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                         e.preventDefault()
@@ -107,6 +133,29 @@ function PlaceSearch({ nav, search }: { nav: BoardProps['nav']; search: (v: bool
                     }
                 }}
             />
+            <div className="tn-site-tabs" aria-label="筛选校区" role="group">
+                <button
+                    aria-pressed={!filterSite}
+                    onClick={() => {
+                        filterCampus(undefined)
+                        index(0)
+                    }}
+                >
+                    全部
+                </button>
+                {siteIds.map((id) => (
+                    <button
+                        key={id}
+                        aria-pressed={filterSite === id}
+                        onClick={() => {
+                            filterCampus(id)
+                            index(0)
+                        }}
+                    >
+                        {siteTitles[id]}
+                    </button>
+                ))}
+            </div>
             <div className="tn-filters">
                 {categories.map((c) => (
                     <button
@@ -123,8 +172,8 @@ function PlaceSearch({ nav, search }: { nav: BoardProps['nav']; search: (v: bool
             </div>
             <div ref={ref} className="tn-results">
                 {list.map((p, i) => (
-                    <button key={p.name} data-current={i === idx} onClick={() => choose(p)}>
-                        <small>{p.zone}</small>
+                    <button key={p.name} data-current={i === current} onClick={() => choose(p)}>
+                        <small>{p.site ? siteTitles[p.site] : '上海'}</small>
                         <b>{p.name}</b>
                         <span>{p.kind}</span>
                     </button>
@@ -152,10 +201,14 @@ export function CampusMap(props: MapProps) {
         searchOpen,
         search
     } = props
-    const mode = detail ? 'local' : 'city'
+    const site = nav.site,
+        survey = maps[site],
+        air = props.air && detail
+    const mode: View = detail ? site : 'city'
+    const tilt = air ? 0.8 : 1
     const ref = useRef<HTMLDivElement>(null)
     const [size, resize] = useState({ width: innerWidth, height: innerHeight })
-    const [camera, setCamera] = useState(() => bounds(cameras[mode], size, detail))
+    const [camera, setCamera] = useState(() => bounds(cameras[mode], size, detail, tilt))
     const [under, setUnder] = useState<Place>()
     const [hint, hover] = useState<{ p: Place; pos: XY } | null>(null)
     const drag = useRef<{ id: number; start: XY; last: XY; moved: boolean } | null>(null)
@@ -167,15 +220,53 @@ export function CampusMap(props: MapProps) {
         previousFocus = useRef(focusId)
     const k = base(size) * camera.zoom,
         a = atlas(detail)
-    const pins = detail ? locations : campuses
+    const ky = k * tilt
+    const pins = detail ? survey.places : campuses
     const x = size.width / 2 - camera.x * k,
-        y = size.height / 2 - camera.y * k
+        y = size.height / 2 - camera.y * ky
+    const upcoming = building(data.next?.location ?? '')
     const target =
         selected ||
         (detail
-            ? (building(data.next?.location ?? '')?.name ?? '光华楼')
-            : (campuses.find((p) => p.id === campusOf(data.next?.location ?? ''))?.name ?? '邯郸校区'))
+            ? upcoming?.site === site
+                ? upcoming.name
+                : survey.major[0]
+            : (campuses.find((p) => p.id === campusOf(data.next?.location ?? ''))?.name ??
+              siteTitles[site] + '校区'))
     const picked = byName.get(selected)
+    const activeStop = stopByName.get(selected)
+    const [gateMode, setGateMode] = useState(false)
+    const beforeGates = useRef<{ site: Site; camera: Camera } | null>(null)
+    const gates = gateMode && detail
+    useEffect(() => {
+        if (!detail || (selected && !byName.get(selected)?.gate) || !labels) setGateMode(false)
+    }, [detail, selected, labels])
+    function toggleGates() {
+        if (gates) {
+            setGateMode(false)
+            select('')
+            if (beforeGates.current?.site === site) {
+                stop()
+                commit(bounds(beforeGates.current.camera, size, true, tilt))
+                goal.current = live.current.zoom
+                persist()
+            }
+        } else {
+            if (!labels) toggleLabels()
+            beforeGates.current = { site, camera: live.current }
+            nav.enter(site)
+            setGateMode(true)
+            reset(true)
+        }
+    }
+    function showBus() {
+        if (activeStop) {
+            select('')
+            return
+        }
+        const stop = nearestDeparture(site, data.shuttle.table, data.shuttle.clock)
+        nav.locate(stop.name, true)
+    }
     const edge = useRef({ frame: 0, start: 0, last: 0, speed: { x: 0, y: 0 }, changed: false })
     function haltEdge() {
         const run = edge.current
@@ -222,7 +313,7 @@ export function CampusMap(props: MapProps) {
                 const dt = (Math.min(40, now - run.last) * Math.min(1, (now - run.start) / 180)) / 1000
                 run.last = now
                 const prev = live.current
-                const next = pan(prev, { x: run.speed.x * dt, y: run.speed.y * dt }, size, detail)
+                const next = pan(prev, { x: run.speed.x * dt, y: run.speed.y * dt }, size, detail, tilt)
                 if (next.x === prev.x && next.y === prev.y) {
                     haltEdge()
                     return
@@ -247,7 +338,7 @@ export function CampusMap(props: MapProps) {
             cancelAnimationFrame(edge.current.frame)
             edge.current.frame = 0
         }
-    }, [open, allow, searchOpen, mode, size, props.showTools])
+    }, [open, allow, searchOpen, mode, size, tilt, props.showTools])
     function stop() {
         haltEdge()
         cancelAnimationFrame(frame.current)
@@ -286,25 +377,28 @@ export function CampusMap(props: MapProps) {
                 ? Math.min(
                       2.6,
                       (size.width - 2 * inset - 58) / Math.max(1, r - l) / base(size),
-                      (size.height * 0.62) / Math.max(1, b - t) / base(size)
+                      (size.height * 0.62) / Math.max(1, b - t) / base(size) / tilt
                   )
                 : detail
                   ? 2
                   : 1.62
             c = {
                 x: (l + r) / 2 - inset / (base(size) * zoom),
-                y: (t + b) / 2 + (size.width <= 720 ? (size.height * 0.13) / (base(size) * zoom) : 0),
+                y:
+                    (t + b) / 2 -
+                    roofY(picked, air) +
+                    (size.width <= 720 ? (size.height * 0.13) / (base(size) * zoom * tilt) : 0),
                 zoom
             }
         }
         previousFocus.current = focusId
-        commit(bounds(c, size, detail))
+        commit(bounds(c, size, detail, tilt))
         goal.current = live.current.zoom
         return () => {
             stop()
             drag.current = null
         }
-    }, [mode, focusId, size])
+    }, [mode, focusId, size, tilt])
     useEffect(() => {
         if (!open) {
             stop()
@@ -312,7 +406,7 @@ export function CampusMap(props: MapProps) {
             drag.current = null
         }
         persist()
-    }, [open, mode, focusId, size])
+    }, [open, mode, focusId, size, tilt])
     function zoom(z: number, anchor: XY) {
         haltEdge()
         hover(null)
@@ -326,7 +420,7 @@ export function CampusMap(props: MapProps) {
             const end = reduced || Math.abs(delta) < 0.001
             const next = end ? goal.current : c.zoom + delta * (1 - Math.exp(-Math.max(8, time - last) / 48))
             last = time
-            commit(zoomAt(c, next, anchor, size, detail))
+            commit(zoomAt(c, next, anchor, size, detail, tilt))
             if (!end) frame.current = requestAnimationFrame(tick)
             else {
                 frame.current = 0
@@ -336,9 +430,21 @@ export function CampusMap(props: MapProps) {
         frame.current = requestAnimationFrame(tick)
     }
     const center = { x: size.width / 2, y: size.height / 2 }
-    function reset() {
+    function reset(panorama = false) {
         stop()
-        commit(bounds(initial(detail), size, detail))
+        let view = detail ? survey.focus : initial(false)
+        if (detail && panorama) {
+            const [left, top, width, height] = surveyBounds[site]
+            const zoom = clamp(
+                Math.min((size.width - 130) / width, (size.height - 164) / (height * tilt)) / base(size),
+                a.min,
+                a.max
+            )
+            view = { x: left + width / 2 + 38 / (zoom * base(size)), y: top + height / 2, zoom }
+            select('')
+            if (searchOpen) search(false)
+        }
+        commit(bounds(view, size, detail, tilt))
         goal.current = live.current.zoom
         persist()
         hover(null)
@@ -367,7 +473,7 @@ export function CampusMap(props: MapProps) {
             node.removeEventListener('wheel', wheel)
             window.removeEventListener('blur', blur)
         }
-    }, [open, allow, mode, size, save])
+    }, [open, allow, mode, size, tilt, save])
     function start(e: PointerEvent<HTMLDivElement>) {
         if (!allow || !open || drag.current || !(e.button === 0 || e.button === 1) || !e.isPrimary) return
         if (e.button === 1) e.preventDefault()
@@ -386,7 +492,7 @@ export function CampusMap(props: MapProps) {
         if (!d.moved && e.type === 'pointermove') e.currentTarget.setPointerCapture(e.pointerId)
         d.moved = true
         blocked.current = true
-        commit(pan(live.current, { x: pt.x - d.last.x, y: pt.y - d.last.y }, size, detail))
+        commit(pan(live.current, { x: pt.x - d.last.x, y: pt.y - d.last.y }, size, detail, tilt))
         d.last = pt
     }
     function finish(e: PointerEvent<HTMLDivElement>) {
@@ -397,80 +503,226 @@ export function CampusMap(props: MapProps) {
         drag.current = null
         persist()
     }
-    const schedule = useMemo(() => {
-        const groups = new Map<string, typeof data.items>()
-        for (const item of data.items) {
-            const keys = roomsOf(item.location).map((room) =>
-                detail ? building(room)?.name : campuses.find((p) => p.id === campusOf(room))?.name
-            )
-            for (const key of new Set(keys)) if (key) groups.set(key, [...(groups.get(key) ?? []), item])
+    const schedule = useMemo(() => indexMapAgenda(data.items, detail), [detail, data.items])
+    // Read fixed controls only when layout changes, never on each drag frame.
+    const [obstacles, setObstacles] = useState<DOMRect[]>([])
+    useLayoutEffect(() => {
+        if (!open || !detail || !labels || gates || !schedule.size) {
+            setObstacles([])
+            return
         }
-        return groups
-    }, [detail, data.items])
-    // Rank labels in world space. Moving the camera never changes which of two
-    // adjacent labels wins. Reserve extra vertical space for class counters.
+        const selector = '.tn-top,.tn-dock,.tn-tools' + (size.width <= 720 ? ',.tn-place' : '')
+        const blocks = Array.from(document.querySelectorAll<HTMLElement>(selector))
+        const measure = () =>
+            setObstacles(blocks.map((el) => el.getBoundingClientRect()).filter((b) => b.width && b.height))
+        const observer = new ResizeObserver(measure)
+        blocks.forEach((el) => observer.observe(el))
+        measure()
+        return () => observer.disconnect()
+    }, [open, detail, labels, gates, size, schedule, selected, props.covered, props.showTools, searchOpen])
+    // Declutter in world space, moving an agenda only when its label is obstructed.
+    const originX = x,
+        originY = y
+
     const names = useMemo(() => {
         const taken: { x: number; y: number; w: number; h: number }[] = []
         const sorted: Place[] = pins.slice().sort((a, b) => rank(a) - rank(b))
         function rank(p: Place) {
             return p.name === target
                 ? -3
-                : ['理科图书馆', '文科图书馆', ...halls].includes(p.name)
-                  ? -2
-                  : schedule.has(p.name)
-                    ? -1
-                    : priority(p)
+                : schedule.has(p.name)
+                  ? -2.5
+                  : p.kind === '校车站'
+                    ? -1.5
+                    : p.gate
+                      ? gates
+                          ? -1.4
+                          : 8
+                      : [
+                              '理科图书馆',
+                              '文科图书馆',
+                              '江湾图书馆',
+                              '枫林康泉图书馆',
+                              '张江图书馆',
+                              ...halls
+                          ].includes(p.name)
+                        ? -2
+                        : priority(p)
         }
-        const result: Place[] = []
+        const result: MapPin[] = []
+        // Do not place labels from buildings behind the high-rise on its facade.
+        const tower = air && site === 'handan' ? footprint(byName.get('光华楼')!, true) : null
         for (const p of sorted) {
             const r = rank(p)
-            if (!labels && p.name !== target) continue
+            if ((gates && !p.gate) || (!labels && detail && p.name !== selected)) continue
             if (
                 detail &&
                 r >= 0 &&
-                ((r >= 100 && k < 1.45) || (r >= 50 && k < 1.06) || (r >= 15 && k < 0.68))
+                ((p.gate && !gates && k < 0.86 && priority(p) > 28) ||
+                    (r >= 100 && k < 1.45) ||
+                    (r >= 50 && k < 1.06) ||
+                    (r >= 15 && k < 0.68))
             )
                 continue
+            const count = detail && !gates ? (schedule.get(p.name)?.length ?? 0) : 0
+            const badgeSize = count ? agendaSize(count, !!placeBadge(p.name, data)) : null
             const x = p.x * k,
-                y = p.y * k,
-                w = 22 + Math.min(p.name.length, 10) * 14,
-                h = schedule.has(p.name) || r === -2 || !detail ? 48 : 25
+                y = (p.y - roofY(p, air)) * ky,
+                w = Math.max(
+                    p.kind === '校车站' ? 86 : 22 + Math.min((p.label || p.name).length, 10) * 14,
+                    badgeSize?.width ?? 0
+                ),
+                h = badgeSize?.height ?? (r === -2 || p.kind === '校车站' || !detail ? 48 : 25)
             if (
-                detail &&
-                p.name !== target &&
-                taken.some((b) => x < b.x + b.w && b.x < x + w && y < b.y + b.h && b.y < y + h)
+                tower &&
+                r >= 0 &&
+                !p.name.startsWith('光华楼') &&
+                p.y < 262 &&
+                [0, 0.45, 1].some((t) => containsPoint(tower, (x + w * t) / k, y / ky))
             )
                 continue
-            taken.push({ x, y, w, h })
-            result.push(p)
+            const room = (l: number, width: number, height: number, top = y) =>
+                !taken.some((b) => l < b.x + b.w && b.x < l + width && top < b.y + b.h && b.y < top + height)
+            const west = p.name === '理科图书馆' || p.name === '枫林西8号楼西南校车站'
+            let left = west ? x - w + 20 : x
+            let align: Place['align'] = west ? 'left' : 'right'
+            if (badgeSize) {
+                // Give scheduled buildings first choice of a label slot on either side.
+                // A leader ties tightly spaced buildings to their labels at low zoom.
+                const anchorX = x + originX,
+                    anchorY = y + originY
+                const onScreen =
+                    anchorX >= 0 && anchorX <= size.width && anchorY >= 0 && anchorY <= size.height
+                const fits = (l: number, dy: number) => {
+                    if (!room(l, w, h, y + dy)) return false
+                    if (!onScreen) return true
+                    const x0 = l + originX - 9,
+                        y0 = anchorY + dy - 12
+                    return (
+                        x0 >= 0 &&
+                        x0 + w <= size.width &&
+                        y0 >= 0 &&
+                        y0 + h <= size.height &&
+                        !obstacles.some(
+                            (b) =>
+                                x0 < b.right + 4 &&
+                                x0 + w > b.left - 4 &&
+                                y0 < b.bottom + 4 &&
+                                y0 + h > b.top - 4
+                        )
+                    )
+                }
+                const moves = [0]
+                if (onScreen) {
+                    moves.push(15 - anchorY, size.height - h + 9 - anchorY)
+                    for (const b of obstacles) moves.push(b.top - h + 6 - anchorY, b.bottom + 18 - anchorY)
+                }
+                for (let i = 1; i <= Math.min(4, taken.length + 1); i++) moves.push(-i * (h + 3), i * (h + 3))
+                const candidates = moves
+                    .filter((d) => Math.abs(d) <= Math.max(165, 2 * h))
+                    .sort((a, b) => Math.abs(a) - Math.abs(b))
+                let offsetY = 0
+                for (const dy of candidates) {
+                    if (fits(left, dy)) {
+                        offsetY = dy
+                        break
+                    }
+                    const other = west ? x : x - w + 20
+                    if (fits(other, dy)) {
+                        left = other
+                        align = west ? 'right' : 'left'
+                        offsetY = dy
+                        break
+                    }
+                }
+                taken.push({ x: left, y: y + offsetY, w, h })
+                result.push({
+                    ...p,
+                    align,
+                    offsetY,
+                    agendaBox: { x: left - 12, y: y + offsetY - 14, w: w + 6, h: h + 5 }
+                })
+                continue
+            }
+            if (detail && p.name !== target && !room(left, w, h)) {
+                if ((p.gate || p.kind === '校车站') && room(west ? x : x - w + 20, w, h)) {
+                    left = west ? x : x - w + 20
+                    align = west ? 'right' : 'left'
+                } else if ((gates && p.gate) || p.kind === '校车站') {
+                    align = 'compact'
+                    left = x
+                } else continue
+            }
+            taken.push({ x: left, y, w: align === 'compact' ? 20 : w, h: align === 'compact' ? 22 : h })
+            result.push(align === 'right' ? p : { ...p, align })
         }
         return result
-    }, [pins, detail, k, target, schedule, labels])
+    }, [
+        pins,
+        detail,
+        k,
+        ky,
+        air,
+        site,
+        target,
+        schedule,
+        labels,
+        selected,
+        gates,
+        data.library,
+        data.dining,
+        originX,
+        originY,
+        size,
+        obstacles
+    ])
+    const doorLabels = useMemo(() => (gates ? gateLabels(names, k, ky) : null), [gates, names, k, ky])
     const plan = picked ? (schedule.get(picked.name) ?? []) : []
+    const shapes = useMemo(
+        () =>
+            survey.places
+                .filter((p) => p.outline)
+                .map((p) => {
+                    const rings = footprint(p, air)
+                    const pts = rings.flat()
+                    const xx = pts.filter((_, i) => i % 2 === 0),
+                        yy = pts.filter((_, i) => i % 2 === 1)
+                    // Overlapping facades follow the foreground building. Prefer a named
+                    // tower over the whole Guanghua complex.
+                    const rank =
+                        (roofY(p, air) > 0 ? 2000 : 0) +
+                        p.y -
+                        priority(p) * 0.04 -
+                        (p.name === '光华楼' || p.members || p.hostName ? 300 : 0) +
+                        (p.onRoof ? 350 : 0)
+                    return {
+                        p,
+                        rings,
+                        l: Math.min(...xx),
+                        r: Math.max(...xx),
+                        t: Math.min(...yy),
+                        b: Math.max(...yy),
+                        rank
+                    }
+                })
+                .sort((a, b) => b.rank - a.rank),
+        [survey, air]
+    )
     const underPoint = (clientX: number, clientY: number) => {
         if (!detail || frame.current || drag.current) return
         const px = (clientX - x) / k,
-            py = (clientY - y) / k
-        return (
-            locations.find((p) => {
-                const outline = p.outline
-                if (!outline || Math.abs(px - p.x) > 220 || Math.abs(py - p.y) > 160) return false
-                let hit = false
-                for (let j = outline.length - 2, i = 0; i < outline.length; j = i, i += 2) {
-                    const ax = outline[i],
-                        ay = outline[i + 1],
-                        bx = outline[j],
-                        by = outline[j + 1]
-                    if (ay > py !== by > py && px < ((bx - ax) * (py - ay)) / (by - ay) + ax) hit = !hit
-                }
-                return hit
-            }) ?? roadAt(px, py, k)
-        )
+            py = (clientY - y) / ky
+        for (const { p, rings, l, t, r, b } of shapes) {
+            if (px < l || px > r || py < t || py > b) continue
+            if (containsPoint(rings, px, py)) return p
+        }
+        return roadAt(px, py, k, site)
     }
     // Only rasterise the outline around a small footprint, never a full zoomed map.
     function outline(p: Place | undefined, preview = false) {
-        const points = p?.outline
-        if (!points || !detail) return null
+        if (!p?.outline || !detail) return null
+        const rings = footprint(p, air)
+        const points = rings.flat()
         const xx = points.filter((_, i) => i % 2 === 0),
             yy = points.filter((_, i) => i % 2 === 1)
         const l = Math.min(...xx) - 4,
@@ -480,23 +732,34 @@ export function CampusMap(props: MapProps) {
         return (
             <svg
                 className={'tn-outline' + (preview ? ' preview' : '')}
-                style={{ left: (l - a.x) * k, top: (t - a.y) * k, width: w * k, height: h * k }}
+                style={{ left: (l - a.x) * k, top: (t - a.y) * ky, width: w * k, height: h * ky }}
+                preserveAspectRatio="none"
                 viewBox={[l, t, w, h].join(' ')}
                 aria-hidden
             >
-                <polygon vectorEffect="non-scaling-stroke" points={points.join(' ')} />
+                <path
+                    vectorEffect="non-scaling-stroke"
+                    d={rings.map((r) => 'M' + r.join(' ') + 'Z').join('')}
+                    fillRule="evenodd"
+                />
             </svg>
         )
     }
-    const at = (p: Place) => ({ left: (p.x - a.x) * k, top: (p.y - a.y) * k })
+    const at = (p: MapPin) => ({
+        left: (p.x - a.x) * k,
+        top: (p.y - a.y - roofY(p, air)) * ky + (p.offsetY ?? 0)
+    })
     const visible = open && allow
     return (
         <>
             <div
                 className="tn-geography"
+                data-gates={gates}
                 data-background={!props.showTools}
                 ref={ref}
-                aria-label={detail ? '邯郸校区示意图' : '四校区示意图'}
+                aria-label={detail ? siteTitles[site] + '校区示意图' : '四校区示意图'}
+                data-map={mode}
+                data-projection={air ? 'air' : 'plan'}
                 inert={!visible || props.covered}
                 data-zoom={camera.zoom}
                 data-center={camera.x + ',' + camera.y}
@@ -550,19 +813,25 @@ export function CampusMap(props: MapProps) {
                 }}
             >
                 <div
-                    className={'tn-world ' + mode}
+                    className={'tn-world ' + (detail ? 'local' : 'city')}
                     style={{
                         width: a.w * k,
-                        height: a.h * k,
-                        transform: 'translate3d(' + (x + a.x * k) + 'px,' + (y + a.y * k) + 'px,0)'
+                        height: a.h * ky,
+                        transform: 'translate3d(' + (x + a.x * k) + 'px,' + (y + a.y * ky) + 'px,0)'
                     }}
                 >
-                    <div
-                        className="tn-terrain"
-                        style={{ width: a.w, height: a.h, transform: 'scale(' + k + ')' }}
-                    />
+                    {detail ? (
+                        <SurveyLayer site={site} k={k} tilt={tilt} x={x} y={y} air={air} size={size} />
+                    ) : (
+                        <div
+                            className="tn-terrain"
+                            style={{ width: a.w, height: a.h, transform: 'scale(' + k + ')' }}
+                        />
+                    )}
                     {detail && (
                         <Streets
+                            site={site}
+                            tilt={tilt}
                             atlas={a}
                             k={k}
                             pins={names}
@@ -580,33 +849,40 @@ export function CampusMap(props: MapProps) {
                     {outline(picked)}
                     {under !== picked && hint && outline(under, true)}
                     {labels &&
+                        !gates &&
                         (!detail || k < 1.6) &&
-                        (detail ? grounds : districts).map(([x, y, text, font, deg]) => (
-                            <span
-                                key={text}
-                                className="tn-name"
-                                style={{
-                                    left: (x - a.x) * k,
-                                    top: (y - a.y) * k,
-                                    fontSize: font * clamp(k, 0.66, 1.36),
-                                    transform: 'translate(-50%,-50%) rotate(' + deg + 'deg)'
-                                }}
-                            >
-                                {text}
-                            </span>
-                        ))}
+                        (detail ? (site === 'handan' ? grounds : []) : districts).map(
+                            ([x, y, text, font, deg]) => (
+                                <span
+                                    key={text}
+                                    className="tn-name"
+                                    style={{
+                                        left: (x - a.x) * k,
+                                        top: (y - a.y) * ky,
+                                        fontSize: font * clamp(k, 0.66, 1.36),
+                                        transform: 'translate(-50%,-50%) rotate(' + deg + 'deg)'
+                                    }}
+                                >
+                                    {text}
+                                </span>
+                            )
+                        )}
                     {names.map((p) => {
                         const sx = p.x * k + x,
-                            sy = p.y * k + y
-                        if (sx < -190 || sy < -55 || sx > size.width + 30 || sy > size.height + 30)
+                            sy = (p.y - roofY(p, air)) * ky + y + (p.offsetY ?? 0)
+                        if (
+                            sx < -190 ||
+                            sy < -(p.agendaBox?.h ?? 55) ||
+                            sx > size.width + (p.align === 'left' ? 190 : 30) ||
+                            sy > size.height + 30
+                        )
                             return null
                         const group = schedule.get(p.name) ?? []
-                        const course =
-                            group.find((i) => i.key === data.next?.key) ??
-                            group.find((i) => i.endMinute > data.minute) ??
-                            group[0]
                         const info = placeBadge(p.name, data)
+                        const times = !gates && group.length > 0 && (detail || !info)
                         const marked = p.name === target
+                        const isBus = p.kind === '校车站'
+                        const tag = doorLabels?.get(p.name)
                         return (
                             <button
                                 key={p.name}
@@ -616,7 +892,17 @@ export function CampusMap(props: MapProps) {
                                 style={at(p)}
                                 data-mark={marked}
                                 data-kind={p.kind}
+                                data-gate={p.gate || undefined}
+                                data-align={gates ? (tag ? 'right' : 'compact') : p.align}
+                                title={p.gate || isBus ? p.name + ' · ' + p.address : undefined}
                                 aria-label={p.name}
+                                aria-description={
+                                    times
+                                        ? group
+                                              .map((c) => when(c) + ' ' + c.title + ' ' + c.rooms.join(' / '))
+                                              .join('，')
+                                        : undefined
+                                }
                                 aria-pressed={selected === p.name}
                                 onPointerEnter={(e) => {
                                     if (!drag.current && !frame.current && e.pointerType !== 'touch')
@@ -629,19 +915,56 @@ export function CampusMap(props: MapProps) {
                                     search(false)
                                 }}
                             >
-                                <i>{marked ? '★' : priority(p) < 30 ? '◆' : '▪'}</i>
-                                <b>{p.name}</b>
-                                {(course || info) && (
+                                {!!p.offsetY && (
+                                    <svg aria-hidden className="tn-pin-leader" width="1" height="1">
+                                        <line x1="0" y1="0" x2="0" y2={-p.offsetY} />
+                                        <circle cx="0" cy={-p.offsetY} r="2.5" />
+                                    </svg>
+                                )}
+                                <i>
+                                    {p.gate ? (
+                                        <GateIcon />
+                                    ) : isBus ? (
+                                        <BusIcon />
+                                    ) : marked ? (
+                                        '★'
+                                    ) : priority(p) < 30 ? (
+                                        '◆'
+                                    ) : (
+                                        '▪'
+                                    )}
+                                </i>
+                                {tag && tag.dy !== 0 && (
+                                    <svg className="tn-door-leader" width="1" height="1" aria-hidden>
+                                        <line x1="0" y1="0" x2={tag.right ? 22 : -22} y2={tag.dy} />
+                                    </svg>
+                                )}
+                                <b style={tag ? { left: 9 + tag.dx, top: tag.dy - 1 } : undefined}>
+                                    {p.label || p.name}
+                                </b>
+                                {info && (
                                     <span>
-                                        <Icon name={info?.icon ?? 'calendar'} />
-                                        {info?.label ?? (course ? when(course) : '')}
+                                        {!isBus && <Icon name={info.icon} />}
+                                        {info.label}
                                     </span>
+                                )}
+                                {times && (
+                                    <PinTimes
+                                        items={group}
+                                        minute={data.minute}
+                                        nextKey={data.next?.key}
+                                        withService={!!info}
+                                    />
                                 )}
                             </button>
                         )
                     })}
                 </div>
             </div>
+            {visible && !props.covered && detail && props.showTools && !searchOpen && !picked && (
+                <MapKey site={site} air={air} k={k} />
+            )}
+
             {visible && !props.covered && props.showTools && hint && !searchOpen && (
                 <div
                     className="tn-map-tip"
@@ -656,14 +979,25 @@ export function CampusMap(props: MapProps) {
                         {hint.p.zone}　·　{hint.p.kind}
                     </p>
                     <em>点击</em>
-                    {hint.p.kind === '校内道路' ? '查看沿路地标' : '查看地点'}　<em>拖动</em>平移地图
+                    {hint.p.kind.endsWith('道路') ? '查看沿路地标' : '查看地点'}　<em>拖动</em>平移地图
                 </div>
             )}
             {visible && !props.covered && props.showTools && (
                 <div className="tn-tools">
+                    <SiteStrip
+                        nav={nav}
+                        detail={detail}
+                        air={air}
+                        toggleAir={props.toggleAir}
+                        bus={showBus}
+                        isBus={!!activeStop}
+                        gates={gates}
+                        toggleGates={toggleGates}
+                        fit={() => reset(true)}
+                    />
                     <button className="tn-map-toggle" aria-label="切换地图" onClick={() => onDetail(!detail)}>
                         <Icon name="compass" />
-                        {detail ? '四校区' : '邯郸近景'}
+                        {detail ? '四校区' : siteTitles[site] + '近景'}
                     </button>
                     <Key title="检索地点" icon="search" act={() => search(!searchOpen)} active={searchOpen} />
                     <Key
@@ -674,7 +1008,12 @@ export function CampusMap(props: MapProps) {
                     />
                     <Key title="放大地图" icon="plus" act={() => zoom(goal.current * 1.28, center)} />
                     <Key title="缩小地图" icon="minimize" act={() => zoom(goal.current / 1.28, center)} />
-                    <button className="tn-scale" title="地图复位" aria-label="地图复位" onClick={reset}>
+                    <button
+                        className="tn-scale"
+                        title="地图复位"
+                        aria-label="地图复位"
+                        onClick={() => reset()}
+                    >
                         <Icon name="reset" />
                         {Math.round(camera.zoom * 100)}%
                     </button>
@@ -697,19 +1036,21 @@ export function CampusMap(props: MapProps) {
                     <div className="tn-place-body">
                         <div className="tn-place-kind">
                             <b>{picked.zone}</b>　{picked.kind}
-                            <small>{picked.approx ? '近似位置' : (picked.address ?? '邯郸校区')}</small>
+                            <small>
+                                {picked.id
+                                    ? picked.address
+                                    : siteTitles[site] + '校区' + (picked.approx ? ' · 近似位置' : '')}
+                            </small>
                         </div>
-                        <PlaceInfo name={picked.name} data={data} />
+                        {!picked.id && picked.address && <p className="tn-site-address">{picked.address}</p>}
+                        <PlaceInfo name={picked.name} data={data} nav={nav} />
                         <NearRoad name={picked.name} nav={nav} />
-                        {picked.kind === '校内道路' ? null : plan.length ? (
-                            plan.map((c) => (
-                                <button className="tn-action" key={c.key} onClick={() => nav.go('calendar')}>
-                                    <time>{when(c)}</time>
-                                    <span>{c.title}</span>
-                                    <Icon name="chevron" />
-                                </button>
-                            ))
-                        ) : (
+                        {plan.length ? (
+                            <DailyLocationList items={plan} data={data} nav={nav} />
+                        ) : picked.kind.endsWith('道路') ||
+                          activeStop ||
+                          picked.gate ||
+                          picked.members ? null : (
                             <p>
                                 {data.errors.table || data.errors.events
                                     ? '今日日程暂未完整载入'
@@ -718,11 +1059,10 @@ export function CampusMap(props: MapProps) {
                         )}
                         <div className="tn-switches">
                             <button onClick={() => nav.locate(picked.name, !picked.id)}>居中定位</button>
-                            {picked.id === 'handan' && (
-                                <button onClick={() => onDetail(true)}>进入校区</button>
-                            )}
+                            {picked.id && <button onClick={() => nav.enter(picked.id!)}>进入校区</button>}
                             <button onClick={() => nav.go('area')}>地点资料</button>
                         </div>
+                        <MapLinks id={picked.id ?? site} />
                     </div>
                 </Panel>
             )}
@@ -732,13 +1072,14 @@ export function CampusMap(props: MapProps) {
 
 export function AreaPanel({ data, nav, selected, detail }: MapProps) {
     const [version, set] = useState(0)
-    const [name, pick] = useState(selected || (detail ? '光华楼' : '邯郸校区'))
-    const [query, search] = useState('')
-    const visible = useMemo(() => findPlaces(query), [query])
-    const p: Place = byName.get(name) ?? campuses[0]
-    const list = data.items.filter((x) =>
-        roomsOf(x.location).some((room) => (p.id ? campusOf(room) === p.id : building(room)?.name === p.name))
+    const [name, pick] = useState(
+        selected || (detail ? maps[nav.site].major[0] : siteTitles[nav.site] + '校区')
     )
+    const [query, search] = useState('')
+    const visible = useMemo(() => findPlaces(query, '全部', undefined, nav.site), [query, nav.site])
+    const p: Place = byName.get(name) ?? campuses[0]
+    const indexed = useMemo(() => indexMapAgenda(data.items, !p.id), [data.items, p.id])
+    const list = indexed.get(p.name) ?? []
     return (
         <div className="tn-area">
             <div className="tn-area-toolbar">
@@ -749,7 +1090,7 @@ export function AreaPanel({ data, nav, selected, detail }: MapProps) {
                     value={query}
                     onChange={(e) => {
                         search(e.target.value)
-                        const first = findPlaces(e.target.value)[0]
+                        const first = findPlaces(e.target.value, '全部', undefined, nav.site)[0]
                         if (first) pick(first.name)
                     }}
                 />
@@ -793,7 +1134,7 @@ export function AreaPanel({ data, nav, selected, detail }: MapProps) {
                         />
                     )}
                     <p>
-                        {p.address ?? '邯郸校区 · ' + p.zone}
+                        {p.address ?? siteTitles[p.site ?? nav.site] + '校区 · ' + p.zone}
                         {p.approx ? '　按校图标示大致位置' : ''}
                     </p>
                     {p.aliases && (
@@ -802,14 +1143,15 @@ export function AreaPanel({ data, nav, selected, detail }: MapProps) {
                             <span className="tn-accent">{p.aliases.split(' ').slice(0, 4).join(' · ')}</span>
                         </p>
                     )}
-                    <PlaceInfo name={p.name} data={data} />
+                    <MapLinks id={p.site ?? p.id ?? nav.site} />
+                    <PlaceInfo name={p.name} data={data} nav={nav} />
                     <NearRoad name={p.name} nav={nav} />
-                    {list.map((a) => (
-                        <button key={a.key} className="tn-action" onClick={() => nav.go('calendar')}>
-                            {when(a)}　{a.title}　{a.location}
-                        </button>
-                    ))}
-                    {!list.length && p.kind !== '校内道路' && <p>没有匹配该地点的日程。</p>}
+                    <DailyLocationList data={data} nav={nav} items={list} />
+                    {!list.length &&
+                        !p.kind.endsWith('道路') &&
+                        p.kind !== '校车站' &&
+                        !p.gate &&
+                        !p.members && <p>没有匹配该地点的日程。</p>}
                 </section>
             ) : (
                 <p>没有匹配地点。</p>

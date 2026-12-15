@@ -179,9 +179,6 @@
 .tn-world.city .tn-terrain {
     background-image: linear-gradient(124deg, #09132127, #040e1940), url('/media/sh.jpg');
 }
-.tn-world.local .tn-terrain {
-    background-image: linear-gradient(125deg, #1117491a, #330e2717), url('/media/detail.jpg');
-}
 .tn-outline {
     pointer-events: none;
     position: absolute;

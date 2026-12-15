@@ -1,0 +1,160 @@
+.tn-app .tn-pin .tn-pin-times {
+    display: grid;
+    grid-template-columns: 20px 48px 48px;
+    grid-auto-rows: 20px;
+    gap: 1px;
+    align-items: stretch;
+    padding: 1px;
+    box-sizing: content-box;
+    border: 1px solid #79a9aa;
+    background: #415858;
+    box-shadow: 0 1px 4px #020608b8;
+    color: #d4eeee;
+    font: normal 12px/20px var(--ph);
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+}
+.tn-app .tn-geography[data-background='false'] .tn-pin .tn-pin-times {
+    pointer-events: auto;
+}
+.tn-app .tn-pin .tn-pin-times[data-single='true'] {
+    grid-template-columns: 20px 48px;
+}
+.tn-app .tn-pin .tn-pin-times[data-service='true'] {
+    top: 47px;
+}
+.tn-app .tn-pin .tn-pin-times .icon {
+    align-self: center;
+    justify-self: center;
+    grid-row: 1 / span var(--slot-rows, 1);
+    border: 0;
+    width: 16px;
+    height: 16px;
+    color: #a7eeeb;
+    padding: 0;
+    background: none;
+}
+.tn-app .tn-pin .tn-pin-times time {
+    background: #0b1b23;
+    text-align: center;
+    color: #c3e4f2;
+    text-shadow: none;
+}
+.tn-app .tn-pin .tn-pin-times time:last-child:nth-child(even) {
+    grid-column: 2 / -1;
+}
+.tn-app .tn-pin .tn-pin-times time[data-phase='now'] {
+    background: #154333;
+    color: #a6f2b6;
+}
+.tn-app .tn-pin .tn-pin-times time[data-phase='next'] {
+    background: #40341e;
+    color: #ffe384;
+}
+.tn-app .tn-pin .tn-pin-times time[data-phase='past'] {
+    background: #121d23;
+    color: #abb9bc;
+}
+.tn-app .tn-pin .tn-pin-times time[data-phase='day'] {
+    color: #e4ccff;
+}
+.tn-app .tn-pin:is([data-mark='true'], :hover, :focus-visible) .tn-pin-times {
+    border-color: #eed787;
+}
+.tn-pin .tn-pin-leader {
+    position: absolute;
+    left: 9px;
+    top: 12px;
+    overflow: visible;
+    pointer-events: none;
+    stroke: #92d9d6;
+    fill: #baf1e7;
+    stroke-width: 1.2;
+}
+.tn-pin[data-align='left'] .tn-pin-leader {
+    left: auto;
+    right: 9px;
+}
+.tn-app .tn-location-agenda {
+    margin: 10px 0 6px;
+    min-width: 0;
+    display: grid;
+    gap: 5px;
+}
+.tn-app .tn-location-agenda > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: #88d5cc;
+    font: 600 13px/1.5 var(--font-family-sans);
+}
+.tn-app .tn-location-agenda > div small {
+    font-weight: 400;
+    color: #a7babb;
+    font-size: 12px;
+}
+.tn-app .tn-location-agenda .tn-action {
+    margin: 0;
+    width: 100%;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 7px 8px;
+    min-height: 48px;
+    text-align: left;
+    background: #0d2027;
+    border: 1px solid #34555c;
+    border-left: 2px solid #77b2cf;
+    box-shadow: none;
+}
+.tn-app .tn-location-agenda .tn-action:hover {
+    border-color: #91dad9;
+    background: #162e33;
+}
+.tn-app .tn-location-agenda .tn-action time {
+    flex: none;
+    min-width: 48px;
+    text-align: center;
+    color: #bbdeea;
+    font: normal 13px/1.5 var(--ph);
+    font-variant-numeric: tabular-nums;
+}
+.tn-app .tn-location-agenda .tn-action span {
+    white-space: normal;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    line-height: 1.4;
+    color: #edf1e9;
+}
+.tn-app .tn-location-agenda .tn-action small {
+    display: block;
+    text-align: inherit;
+    font-size: 12px;
+    color: #aabfc5;
+    line-height: 1.5;
+}
+.tn-app .tn-location-agenda .tn-action em {
+    font: 500 12px/1.4 var(--font-family-sans);
+    white-space: nowrap;
+}
+.tn-app .tn-location-agenda .tn-action[data-phase='now'] {
+    border-left-color: #87daa2;
+}
+.tn-app .tn-location-agenda .tn-action[data-phase='now'] :is(time, em) {
+    color: #a1e8ad;
+}
+.tn-app .tn-location-agenda .tn-action[data-phase='next'] {
+    border-left-color: #f5d568;
+}
+.tn-app .tn-location-agenda .tn-action[data-phase='next'] :is(time, em) {
+    color: #f5d568;
+}
+.tn-app .tn-location-agenda .tn-action[data-phase='past'] {
+    border-left-color: #6a7b82;
+}
+.tn-app .tn-location-agenda .tn-action[data-phase='past'] :is(time, span) {
+    color: #b1c2c6;
+}
+.tn-app .tn-location-agenda .tn-action[data-phase='day'] time {
+    color: #debcff;
+}

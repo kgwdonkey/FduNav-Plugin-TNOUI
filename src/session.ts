@@ -1,7 +1,8 @@
 import type { Page } from './ui'
 import { asLayout, byName } from './model'
 import type { Cameras } from './Map'
-import { initial, valid } from './camera'
+import { valid, type Camera } from './camera'
+import { isSite, initialViews, siteIds, type Site } from './atlas'
 import { settingsTabs, type SettingsTab } from './Settings'
 import { builtins, extra } from './ui'
 
@@ -20,10 +21,13 @@ export function readDesk(pages: readonly { route: string }[]) {
             owner: string
             layout: unknown
             detail: boolean
+            site: Site
+            air: boolean
+
             selected: string
             hidden: boolean
             labels: boolean
-            cameras: Cameras
+            cameras: Cameras & { local?: Camera }
             scroll: number
             folds: number[]
             manager: 'local' | 'market'
@@ -36,20 +40,28 @@ export function readDesk(pages: readonly { route: string }[]) {
         typeof v === 'string' &&
         (Object.hasOwn(builtins, v) || Object.hasOwn(extra, v) || pages.some((p) => p.route === v))
     const tabOK = (v: unknown): v is SettingsTab => settingsTabs.some((t) => t.id === v)
+    const cameras = initialViews()
+    for (const key of [...siteIds, 'city'] as const) {
+        const entry = raw.cameras?.[key] ?? (key === 'handan' ? raw.cameras?.local : undefined)
+        if (valid(entry)) cameras[key] = entry
+    }
+    const selected = byName.get(raw.selected || '')
+    const site = isSite(raw.site) ? raw.site : 'handan'
     return {
+        site,
+        air: raw.air === true,
+
         owner: raw.owner,
         route: isPage(raw.route) ? raw.route : ('dashboard' as Page),
         tab: tabOK(raw.tab) ? raw.tab : ('general' as SettingsTab),
         layout: asLayout(raw.layout),
         detail: raw.detail !== false,
-        selected: raw.selected && byName.has(raw.selected) ? raw.selected : '',
+        selected:
+            selected && (raw.detail === false ? selected.id : selected.site === site) ? selected.name : '',
         hidden: raw.hidden === true,
         labels: raw.labels !== false,
         manager: raw.manager === 'market' ? ('market' as const) : ('local' as const),
-        cameras: {
-            local: valid(raw.cameras?.local) ? raw.cameras.local : initial(true),
-            city: valid(raw.cameras?.city) ? raw.cameras.city : initial(false)
-        },
+        cameras,
         scroll: Number.isFinite(raw.scroll) ? (raw.scroll ?? 0) : 0,
         folds: Array.isArray(raw.folds) ? raw.folds.filter(Number.isInteger) : []
     }

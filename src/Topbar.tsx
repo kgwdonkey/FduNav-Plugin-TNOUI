@@ -1,5 +1,6 @@
 import { GlyphIcon, tint } from './Glyphs'
 import { libraryInfo } from './campus'
+import { siteTitles } from './atlas'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PluginClient } from './sdk'
 import type { IconName } from '@host/shared/plugins'
@@ -86,8 +87,8 @@ export function Topbar({
     }, [route, links])
     const act = (cb: () => Promise<void>) => void cb().catch((e) => problem(String(e)))
     const card = useCard()
-    const day = d.weather.find((c) => c.id === 'handan')?.days[0]
-    const lib = libraryInfo('邯郸校区', d.library)?.count
+    const day = d.weather.find((c) => c.id === nav.site)?.days[0]
+    const lib = libraryInfo(siteTitles[nav.site] + '校区', d.library)?.count
     const unread = d.notices.filter((i) => !i.read).length
     const digits: [IconName, string, string, Page][] = [
         ['calendar', d.today.slice(5).replace('-', '.'), '日历', 'calendar'],
@@ -101,7 +102,7 @@ export function Topbar({
         ],
         ['notices', d.errors.notices ? '—' : String(unread), '未读通知', 'notices'],
         ['card', card.value?.balance || '—', '校园卡', 'card'],
-        ['user', lib == null ? '—' : lib + ' 人', '邯郸图书馆', 'area'],
+        ['user', lib == null ? '—' : lib + ' 人', siteTitles[nav.site] + '图书馆', 'area'],
         ['sun', day ? day.condition + ' ' + day.low + '~' + day.high + '°' : '—', '天气', 'area']
     ]
     return (

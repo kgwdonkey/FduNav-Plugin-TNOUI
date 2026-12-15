@@ -16,13 +16,14 @@ test('only declared app view, no page or service override ownership', () => {
     const p = JSON.parse(readFileSync(join(root, 'plugin.json')))
     assert.deepEqual(p.views, { app: 'index.html' })
     for (const prop of ['pages', 'widgets', 'operations']) assert.ok(!p[prop])
-    assert.deepEqual(p.hostPermissions, ['https://my.fudan.edu.cn'])
+    assert.deepEqual(p.hostPermissions, ['https://my.fudan.edu.cn', 'https://www.xyfw.fudan.edu.cn'])
     assert.deepEqual(p.accessPermissions, ['net', 'fudan-uis'])
     assert.ok(!p.permissions.includes('llmGenerate'))
 })
 test('no specific installed provider ids or references in runtime code', () => {
-    const code = readdirSync(join(root, 'src'))
-        .map((f) => readFileSync(join(root, 'src', f), 'utf8'))
+    const code = readdirSync(join(root, 'src'), { recursive: true, withFileTypes: true })
+        .filter((f) => f.isFile())
+        .map((f) => readFileSync(join(f.parentPath, f.name), 'utf8'))
         .join('\n')
     assert.doesNotMatch(code, /plugin\.[a-z][a-z0-9-]+\.[a-z][a-z0-9.-]*\//i)
     assert.doesNotMatch(
@@ -41,10 +42,10 @@ test('same page id resolves to the sender, never a guessed provider', () => {
     for (const x of ['page.index', 'plugin.fake/index', 'plugin.unknown', 'plugin.index/..'])
         assert.equal(pluginTarget(x, links, 'unit.world'), undefined)
 })
-test('map matches only known locations and excludes other campuses', () => {
-    assert.equal(building('光华楼东辅楼 203').name, '光华楼')
+test('map resolves the requested campus and keeps identical room names separate', () => {
+    assert.equal(building('光华楼东辅楼 203').name, '光华楼东辅楼')
     assert.equal(building('邯郸 第三教学楼').name, '第三教学楼')
-    assert.equal(building('枫林校区第二教学楼'), undefined)
+    assert.equal(building('枫林校区第二教学楼')?.name, '枫林第二教学楼')
     assert.equal(campusOf('江湾校区 1 号楼'), 'jiangwan')
     assert.equal(campusOf('张江二教'), 'zhangjiang')
     assert.equal(campusOf('临时地点'), null)
@@ -99,7 +100,7 @@ test('common room shorthand, areas, gates and building aliases do not collide', 
         ['理图', '理科图书馆'],
         ['南区食堂', '南区食堂'],
         ['国定路校门', '本部东门'],
-        ['东辅楼', '光华楼'],
+        ['东辅楼', '光华楼东辅楼'],
         ['医学院路138号', '枫林校区']
     ])
         assert.equal(findPlaces(q)[0]?.name, name, q)
@@ -406,14 +407,17 @@ test('moving and shrinking the application cannot strand a panel or its controls
     }
 })
 test('campus road queries are independent of course-building matches', () => {
-    assert.equal(streets.length, 12)
-    assert.equal(findPlaces('', '校内道路').length, 12)
+    assert.equal(streets.length, 30)
+    assert.equal(findPlaces('', '周边道路', 'handan').length, 18)
+    assert.equal(findPlaces('', '道路').length, 54)
+    assert.equal(findPlaces('', '校内道路', 'handan').length, 12)
+    assert.equal(findPlaces('', '校内道路').length, 36)
     assert.ok(paths.split('M').length > 100)
     assert.equal(findPlaces('光华大道')[0].name, '光华大道')
     assert.equal(findPlaces('本北高速')[0].name, '本部北区通道')
     assert.equal(building('光华大道 第三教学楼').name, '第三教学楼')
     for (const road of streets) {
-        assert.equal(findPlaces(road.name, '校内道路')[0].name, road.name)
+        assert.equal(findPlaces(road.name, road.kind)[0].name, road.name)
         assert.ok(road.near.length >= 1 && road.near.every((name) => locations.some((p) => p.name === name)))
         assert.match(road.line, /^M/)
         assert.ok(!/NaN|Infinity/.test(road.line))
@@ -445,4 +449,308 @@ test('clicking the course of a named street follows its polyline, not the neares
         assert.equal(roadAt(r.x, r.y, 0.4), undefined)
     }
     assert.equal(roadAt(-300, -250, 1), undefined)
+})
+
+import {
+    maps,
+    siteIds,
+    siteTitles,
+    surveyBounds,
+    mapScale,
+    footprint,
+    containsPoint,
+    roofY
+} from '../src/atlas.ts'
+import { byName, destinations } from '../src/model.ts'
+test('all four campuses have complete plan and oblique tiles, region targets and local streets', () => {
+    const images = new Set(readdirSync(join(root, 'public', 'atlas')))
+    for (const site of siteIds) {
+        const data = maps[site]
+        const districts = Object.keys(data.regions)
+        assert.equal(districts.length, data.anchors.length)
+        assert.ok(surveyBounds[site].every(Number.isFinite))
+        assert.equal(findPlaces(siteTitles[site])[0].id, site)
+        for (const [i, name] of data.anchors.entries()) {
+            const p = byName.get(name)
+            assert.equal(p.site, site)
+            assert.equal(p.zone, districts[i])
+        }
+        for (const name of data.major) assert.equal(byName.get(name).site, site, name)
+        for (const road of data.streets) {
+            assert.ok(road.near.length)
+            for (const n of road.near) assert.equal(byName.get(n).site, site, n)
+            assert.ok(
+                road.placements.some(([x, y]) => roadAt(x, y, 2, site)?.name === road.name),
+                road.name
+            )
+        }
+        for (const projection of ['plan', 'air']) {
+            const stem = site + '-' + projection
+            assert.ok(images.has(stem + '.webp'))
+            for (let i = 0; i < 4; i++)
+                for (let j = 0; j < 4; j++) assert.ok(images.has(stem + '-' + i + j + '.webp'))
+        }
+        for (const p of data.places) {
+            for (const air of [true, false]) {
+                for (const r of footprint(p, air)) {
+                    assert.ok(r.length >= 6 && r.length % 2 === 0 && r.every(Number.isFinite), p.name)
+                }
+            }
+        }
+    }
+})
+test('ambiguous search prefers the visible campus while room codes and explicit campuses win', () => {
+    for (const [q, n] of [
+        ['JA201', '江湾A教学楼'],
+        ['JB204', '江湾智华楼'],
+        ['F2101', '枫林第二教学楼'],
+        ['Z2104', '张江第二教学楼'],
+        ['HGDZ301', '光华楼东主楼'],
+        ['HGXF202', '光华楼西辅楼'],
+        ['HGDF203', '光华楼东辅楼']
+    ]) {
+        assert.equal(building(q)?.name, n, q)
+        assert.equal(destinations(q)[0]?.name, n, q)
+        assert.equal(findPlaces(q)[0]?.name, n, q)
+    }
+    assert.equal(building('枫林校区 H2101'), undefined)
+    assert.equal(findPlaces('二教', '全部', undefined, 'zhangjiang')[0].name, '张江第二教学楼')
+    assert.equal(findPlaces('二教', '全部', undefined, 'fenglin')[0].name, '枫林第二教学楼')
+    assert.equal(findPlaces('张江二教', '全部', 'handan')[0].name, '张江第二教学楼')
+    assert.equal(findPlaces('校友馆')[0].name, '奕住堂')
+    assert.equal(findPlaces('相辉堂草坪')[0].name, '相辉堂草坪')
+    assert.equal(findPlaces('博物馆200号')[0].name, '简公堂')
+    assert.ok(findPlaces('', '全部', 'jiangwan').every((p) => (p.id ?? p.site) === 'jiangwan'))
+})
+test('projected facades, both Guanghua towers, courtyards and rooftop track have matching geometry', () => {
+    const hub = byName.get('光华楼')
+    for (const name of ['光华楼东主楼', '光华楼西主楼', '光华楼西辅楼', '光华楼东辅楼']) {
+        const p = byName.get(name)
+        for (const ratio of [0.2, 0.5, 0.95]) {
+            const y = p.y - roofY(p, true) * ratio
+            assert.ok(containsPoint(footprint(hub, true), p.x, y), name)
+            assert.ok(containsPoint(footprint(p, true), p.x, y), name)
+        }
+        if (name.endsWith('主楼')) assert.ok(!containsPoint(footprint(p, false), p.x, p.y - 90))
+    }
+    assert.equal(containsPoint(footprint(hub, true), 981, 184), false)
+    assert.equal(containsPoint(footprint(byName.get('理科图书馆'), false), 700, 592), false)
+    assert.equal(
+        containsPoint(
+            [
+                [0, 0, 4, 0, 4, 4, 0, 4],
+                [1, 1, 3, 1, 3, 3, 1, 3]
+            ],
+            2,
+            2
+        ),
+        false
+    )
+    assert.ok(roofY(byName.get('枫林屋顶田径场'), true) > 0)
+    assert.equal(roofY(byName.get('枫林屋顶田径场'), true), roofY(byName.get('枫林综合体育馆'), true))
+})
+test('campus scales adapt to zoom and low-resolution satellite imagery is excluded', () => {
+    assert.ok(!readdirSync(join(root, 'public', 'atlas')).some((file) => file.includes('satellite')))
+    for (const id of siteIds) {
+        for (const k of [0.3, 0.49, 0.99, 1.5, 3.8, 5.5]) {
+            const { width, metres } = mapScale(id, k)
+            assert.ok(width > 36 && width <= 105 && metres > 0)
+        }
+    }
+    assert.equal(
+        libraryInfo('枫林康泉图书馆', [
+            { name: '医科馆B1', count: 2 },
+            { name: '康泉图书馆主楼', count: 3 }
+        ]).count,
+        5
+    )
+    assert.equal(
+        libraryInfo('张江图书馆', [
+            { name: '江湾馆', count: 40 },
+            { name: '张江馆', count: 0 }
+        ]).count,
+        0
+    )
+})
+test('oblique drag and scroll preserve the world point under the cursor', () => {
+    const size = { width: 1440, height: 900 },
+        cam = { x: 720, y: 450, zoom: 1 },
+        p = { x: 1070, y: 256 }
+    const at = (c) => [c.x + (p.x - 720) / c.zoom, c.y + (p.y - 450) / c.zoom / 0.8]
+    assert.deepEqual(at(zoomAt(cam, 2, p, size, true, 0.8)), at(cam))
+    assert.equal(pan(cam, { x: 30, y: -80 }, size, true, 0.8).y, 550)
+})
+
+import { stops, departureStop, stopByName } from '../src/stops.ts'
+import { shanghai, trips, bundled, parsePages, parseSourceLink, nextAt, dayFor } from '../src/shuttle.ts'
+test('seven stops cover every outgoing direction exactly once, without mapping city buses as shuttles', () => {
+    assert.equal(stops.length, 7)
+    for (const a of siteIds)
+        for (const b of siteIds) {
+            if (a === b) continue
+            assert.equal(stops.filter((p) => p.site === a && p.destinations.includes(b)).length, 1)
+            const p = departureStop(a, b)
+            assert.equal(findPlaces(siteTitles[a] + '到' + siteTitles[b])[0]?.name, p.name)
+            assert.ok(byName.get(p.name).site === a)
+            assert.equal(building(siteTitles[a] + '到' + siteTitles[b]), undefined)
+        }
+    assert.equal(findPlaces('校车').length, 7)
+    assert.ok(!stopByName.has('江湾五号门经停点'))
+    assert.equal(departureStop('fenglin', 'handan').name, '枫林西8号楼东南校车站')
+    assert.equal(departureStop('zhangjiang', 'fenglin').name, '张江二期校车站')
+})
+test('official timetable distinguishes direction, weekends, exclusions and Shanghai midnight', () => {
+    assert.equal(Object.values(bundled.weekday).join(' ').split(' ').length, 183)
+    assert.equal(Object.values(bundled.weekend).join(' ').split(' ').length, 43)
+    const t = { date: '2026-12-15', minute: 19 * 60 + 30 }
+    assert.equal(trips(bundled, t, 'today', 'handan', 'fenglin').wait, 0)
+    assert.equal(trips(bundled, t, 'today', 'fenglin', 'handan').next, '20:20')
+    assert.equal(trips(bundled, { ...t, minute: t.minute + 1 }, 'today', 'handan', 'fenglin').next, '20:20')
+    assert.equal(trips(bundled, { ...t, minute: 1439 }, 'today', 'handan', 'jiangwan').next, undefined)
+    assert.equal(trips(bundled, t, 'tomorrow', 'handan', 'jiangwan').next, '07:20')
+    assert.equal(nextAt(departureStop('handan', 'jiangwan'), bundled, t).next, '20:00')
+    assert.deepEqual(trips(bundled, t, 'weekend', 'fenglin', 'zhangjiang').times, ['18:00', '19:00', '21:20'])
+    assert.deepEqual(trips(bundled, t, 'weekend', 'zhangjiang', 'fenglin').times, ['09:00', '11:00'])
+    assert.deepEqual(trips(bundled, t, 'weekend', 'jiangwan', 'zhangjiang').times, [])
+    assert.deepEqual(shanghai(new Date('2026-12-18T16:01:00Z')), { date: '2026-12-19', minute: 1 })
+    assert.equal(dayFor({ date: '2026-12-18', minute: 0 }, 'tomorrow').kind, 'weekend')
+    assert.equal(dayFor({ date: '2026-09-20', minute: 0 }, 'today').kind, 'weekday')
+    assert.ok(dayFor({ date: '2027-01-01', minute: 0 }, 'today').warning)
+    assert.ok(dayFor({ date: '2027-02-01', minute: 0 }, 'today').warning)
+    assert.equal(
+        trips(bundled, { date: '2026-11-21', minute: 1 }, 'today', 'handan', 'jiangwan').times[0],
+        '12:20'
+    )
+})
+test('only the public timetable attachment can be refreshed and partial schedules are rejected', () => {
+    const valid = '校车时刻表 <div pdfsrc="/_upload/article/files/aa/b3/100e-20.pdf">'
+    assert.equal(
+        parseSourceLink(valid),
+        'https://www.xyfw.fudan.edu.cn/_upload/article/files/aa/b3/100e-20.pdf'
+    )
+    for (const s of [
+        '<form>login</form>',
+        valid + valid,
+        valid.replace('/_upload', 'https://example.org/_upload'),
+        valid.replace('article', '../etc')
+    ])
+        assert.throws(() => parseSourceLink(s))
+    assert.throws(() => parsePages([]))
+    assert.throws(() =>
+        parsePages([[{ str: '2026 年秋季学期校车运行时刻表', transform: [0, 0, 0, 0, 5, 5] }]])
+    )
+})
+test('campus gates, physical landmarks and all registered selectable building anchors', () => {
+    assert.deepEqual(
+        siteIds.map((id) => maps[id].places.filter((p) => p.gate).length),
+        [26, 6, 7, 5]
+    )
+    assert.equal(findPlaces('校门').length, 44)
+    assert.equal(findPlaces('小吃街')[0].name, '政肃路')
+    assert.equal(findPlaces('政肃路门')[0].name, '南区正门')
+    assert.equal(findPlaces('东1门')[0].name, '本部东门')
+    for (const [name, count] of [
+        ['五舍', 11],
+        ['十舍', 10],
+        ['复旦源', 6],
+        ['玖园', 3],
+        ['国定路教师公寓', 5]
+    ]) {
+        const p = byName.get(name)
+        assert.equal(p.members.length, count)
+        assert.equal(footprint(p, false).length, count)
+    }
+    assert.notDeepEqual(footprint(byName.get('复旦源'), false), footprint(byName.get('相辉堂草坪'), false))
+    for (const n of [
+        '正大体育馆',
+        '南区游泳馆',
+        '北区体育馆',
+        '南区田径场看台',
+        '江湾综合体育馆',
+        '枫林综合体育馆'
+    ]) {
+        const p = byName.get(n)
+        assert.ok(roofY(p, true) > 0 && p.outline, n)
+        assert.notDeepEqual(footprint(p, false), footprint(p, true), n)
+    }
+    for (const p of allPlaces) {
+        if (!p.outline || p.ground || (!roofY(p, true) && p.kind === '运动园景')) continue
+        for (const air of [false, true])
+            assert.ok(containsPoint(footprint(p, air), p.x, p.y - roofY(p, air)), p.name)
+    }
+})
+
+import { indexMapAgenda, eventPhase, agendaSize } from '../src/mapAgenda.ts'
+test('Wednesday classroom labels keep the afternoon and evening times after either class ends', () => {
+    const a = {
+        key: 'a',
+        title: '数智化实用英文写作',
+        location: 'H6302',
+        allDay: false,
+        startMinute: 925,
+        endMinute: 1025
+    }
+    const b = {
+        key: 'b',
+        title: '数学分析B I',
+        location: 'H6312',
+        allDay: false,
+        startMinute: 1110,
+        endMinute: 1210
+    }
+    const items = [b, a]
+    const list = indexMapAgenda(items, true).get('第六教学楼')
+    assert.deepEqual(
+        list.map((i) => i.startMinute),
+        [925, 1110]
+    )
+    assert.deepEqual(
+        list.map((i) => i.rooms),
+        [['H6302'], ['H6312']]
+    )
+    assert.deepEqual(
+        list.map((i) => eventPhase(i, 1060, 'b')),
+        ['past', 'next']
+    )
+    assert.deepEqual(
+        list.map((i) => eventPhase(i, 1110, 'b')),
+        ['past', 'now']
+    )
+    assert.deepEqual(
+        list.map((i) => eventPhase(i, 1330)),
+        ['past', 'past']
+    )
+    assert.deepEqual(
+        items.map((i) => i.key),
+        ['b', 'a']
+    )
+})
+test('two rooms in one building count once and distinct simultaneous events survive', () => {
+    const first = {
+        title: '研讨',
+        location: 'H6302 / H6312 / H6302 / H4106 / JA201',
+        startMinute: 925,
+        endMinute: 1025,
+        allDay: false,
+        key: 'lesson'
+    }
+    const items = [
+        first,
+        { ...first, key: 'seminar', location: 'H6312' },
+        { ...first, key: 'all', allDay: true, startMinute: 0, location: 'H6312' }
+    ]
+    const group = indexMapAgenda(items, true)
+    assert.deepEqual(
+        group.get('第六教学楼').map((e) => e.key),
+        ['all', 'lesson', 'seminar']
+    )
+    assert.deepEqual(group.get('第六教学楼')[1].rooms, ['H6302', 'H6312'])
+    assert.deepEqual(group.get('第四教学楼')[0].rooms, ['H4106'])
+    assert.deepEqual(group.get('江湾A教学楼')[0].rooms, ['JA201'])
+    assert.equal(indexMapAgenda(items, false).get('邯郸校区').length, 3)
+    assert.equal(indexMapAgenda(items, false).get('江湾校区').length, 1)
+    assert.equal(indexMapAgenda([{ ...first, location: '' }], true).size, 0)
+    assert.ok(agendaSize(2, false).width > agendaSize(1, false).width)
+    assert.ok(agendaSize(3, false).height > agendaSize(2, false).height)
+    assert.ok(agendaSize(3, true).height > agendaSize(3, false).height)
 })

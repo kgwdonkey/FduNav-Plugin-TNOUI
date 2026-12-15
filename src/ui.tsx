@@ -29,13 +29,16 @@ export const extra = {
 }
 export type Page = SidebarItemKey | keyof typeof extra
 export interface Nav {
+    site: import('./atlas').Site
+    enter: (site: import('./atlas').Site, keepInset?: boolean) => void
     go: (p: Page) => void
     toggle: (p: Page) => void
     notice: (n: Notice) => void
     mail: (m: MailItem) => void
     task: (id: string) => void
     layout: (l: Layout) => void
-    locate: (place: string, isLocal: boolean) => void
+    trip?: import('./shuttle').TripIntent
+    locate: (place: string, isLocal: boolean, trip?: import('./shuttle').TripIntent) => void
 }
 export interface BoardProps {
     data: CampusData

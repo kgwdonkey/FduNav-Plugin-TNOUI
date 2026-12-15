@@ -27,6 +27,7 @@ let win,
     saved = 0,
     cardQueries = 0,
     meals = [],
+    busReads = [],
     opened = [],
     errors = [],
     dataOff = false,
@@ -260,6 +261,29 @@ function mocks() {
             weeks: [14, 15, 16]
         }))
     )
+    if (process.env.FDU_MAP_AGENDA_QA) {
+        // Use current-day units 8 and 11 on any test date, even outside Wednesday.
+        table.courses = [
+            ['数学分析B I', 'H6312', 11, 12, 'evening'],
+            ['数智化实用英文写作', 'H6302', 8, 9, 'afternoon'],
+            ['大学物理', 'H4106', 1, 2, 'lecture'],
+            ['大学物理', 'H4108', 1, 2, 'lecture'],
+            ['计算机基础', 'H4206', 6, 7, 'lab'],
+            ['专业研讨', 'H4109', 8, 9, 'seminar'],
+            ['跨校区课程', 'JA201', 11, 12, 'cross'],
+            ['阅读小组', '理科图书馆', 3, 4, 'library']
+        ].map(([name, room, startUnit, endUnit, lessonId], i) => ({
+            id: 'map-' + i,
+            lessonId,
+            name,
+            room,
+            teachers: ['任课教师'],
+            weekday: d.getDay() || 7,
+            startUnit,
+            endUnit,
+            weeks: [15]
+        }))
+    }
     const todos = ['提交物理实验报告', '完成高数习题第七章', '预约研讨室', '归还借阅图书'].map(
         (title, i) => ({
             id: 'item' + i,
@@ -312,15 +336,33 @@ function mocks() {
     mock('plugins:open-link', (url) => {
         opened.push(url)
     })
-    mock('plugins:access', (request) => {
-        if (request.pluginId !== manifest.id || request.action !== 'net.fetch') return null
-        meals.push(request.input)
-        return {
-            ok: true,
-            status: 200,
-            body: '<script>const halls=["旦苑一楼","旦苑二楼","南区一楼"],current=[31,72,15],peak=[97,136,68]</script>'
-        }
-    })
+    if (process.env.FDU_SHUTTLE_QA !== 'public')
+        mock('plugins:access', (request) => {
+            if (request.pluginId !== manifest.id || request.action !== 'net.fetch') return null
+            if (request.input.url.startsWith('https://www.xyfw.fudan.edu.cn/')) {
+                busReads.push(request.input)
+                assert.equal(request.input.method, 'GET')
+                assert.equal(request.input.auth, undefined)
+                if (process.env.FDU_SHUTTLE_QA === 'recorded' && busReads.length <= 2) {
+                    const source = path.join(project, 'artifacts/bus-151/sources')
+                    return {
+                        ok: true,
+                        status: 200,
+                        body:
+                            request.input.responseType === 'text'
+                                ? fs.readFileSync(path.join(source, 'page0.html'), 'utf8')
+                                : fs.readFileSync(path.join(source, 'bus0.pdf')).toString('base64')
+                    }
+                }
+                return { ok: false, status: 503, body: null }
+            }
+            meals.push(request.input)
+            return {
+                ok: true,
+                status: 200,
+                body: '<script>const halls=["旦苑一楼","旦苑二楼","南区一楼"],current=[31,72,15],peak=[97,136,68]</script>'
+            }
+        })
     mock('chat:get', () => chat)
     mock('chat:send', (input) => {
         chatCalls++
@@ -331,7 +373,10 @@ function mocks() {
         items: [
             { id: '2', name: '理科馆', count: 316 },
             { id: '1', name: '文科馆', count: 170 },
-            { id: 'j', name: '江湾校区', count: 231 }
+            { id: 'j', name: '江湾校区', count: 231 },
+            { id: 'f0', name: '医科馆B1', count: 37 },
+            { id: 'f1', name: '医科馆1-6层', count: 169 },
+            { id: 'z', name: '张江馆', count: 86 }
         ],
         updatedAt: today
     }))
@@ -597,6 +642,479 @@ async function dragAndFit(dx, dy, shot, double = false) {
     assert.equal(await view("!!document.querySelector('[data-dragging=true]')"), false)
     log('PASS title drag, maximize and restore', shot ?? '')
 }
+async function checkMapAgenda() {
+    await resize(1440, 900)
+    await nav('进入邯郸校区')
+    await nav('地图复位')
+    const sixth = '.tn-pin[aria-label="第六教学楼"]'
+    const fourth = '.tn-pin[aria-label="第四教学楼"]'
+    const stamps = (sel) =>
+        view(`Array.from(document.querySelectorAll('${sel} .tn-pin-times time'),t=>t.textContent).join(',')`)
+    await show(sixth + ' .tn-pin-times')
+    assert.equal(await stamps(sixth), '15:25,18:30')
+    assert.equal(await stamps(fourth), '08:00,13:30,15:25')
+    assert.equal(await stamps('.tn-pin[aria-label="理科图书馆"]'), '09:55')
+    assert.ok(
+        await view("document.querySelector('.tn-pin[aria-label=理科图书馆]').textContent.includes('316 人')")
+    )
+    const visibleTimes = async (sel) => {
+        const state = await view(`(()=>{
+           const badges=[...document.querySelectorAll('${sel} .tn-pin-times time')]
+           return badges.map(t=>{
+             const r=t.getBoundingClientRect()
+             return r.x>=0&&r.y>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&
+                    document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===t.closest('button')
+           })
+        })()`)
+        assert.ok(state.length && state.every(Boolean), 'Every time remains clickable ' + sel + ' ' + state)
+    }
+    await capture('agenda-campus')
+    await visibleTimes(sixth)
+    await visibleTimes(fourth)
+    await nav('切换俯视角度')
+    await click(sixth + ' .tn-pin-times time:last-child')
+    await show('.tn-location-agenda')
+    const checkLesson = async () => {
+        assert.equal(await stamps(sixth), '15:25,18:30')
+        assert.equal(await view("document.querySelectorAll('.tn-location-agenda .tn-action').length"), 2)
+        const text = await view("document.querySelector('.tn-location-agenda').innerText")
+        for (const word of [
+            '15:25',
+            '17:05',
+            '18:30',
+            '20:10',
+            'H6302',
+            'H6312',
+            '数智化实用英文写作',
+            '数学分析B I'
+        ])
+            assert.ok(text.includes(word), word)
+        const a = await view(
+            `(()=>{const b=document.querySelector('${sixth} .tn-pin-times'),t=Array.from(b.querySelectorAll('time'),el=>el.getBoundingClientRect());return {fit:b.scrollWidth<=b.clientWidth+1,apart:t[0].right<=t[1].left,aligned:t[0].top===t[1].top}})()`
+        )
+        assert.ok(a.fit && a.apart && a.aligned, JSON.stringify(a))
+    }
+    await checkLesson()
+    await click('.tn-place .tn-switches button:first-child')
+    await capture('agenda-sixth')
+    await visibleTimes(sixth)
+    await resize(395, 620)
+    await checkSmall()
+    await checkLesson()
+    assert.ok(
+        await view(
+            "document.querySelector('.tn-location-agenda').scrollWidth<=document.querySelector('.tn-location-agenda').clientWidth+1"
+        )
+    )
+    await capture('agenda-narrow')
+    await visibleTimes(sixth)
+    await resize(1440, 900)
+    await click('.tn-place .tn-switches button:last-child')
+    await show('.tn-area .tn-location-agenda')
+    await checkLesson()
+    await nav('关闭面板')
+    await nav('地图复位')
+    await nav('第四教学楼')
+    await show('.tn-location-agenda')
+    assert.equal(await view("document.querySelectorAll('.tn-location-agenda .tn-action').length"), 3)
+    assert.ok(
+        await view("document.querySelector('.tn-location-agenda').textContent.includes('H4106 / H4108')")
+    )
+    await capture('agenda-fourth')
+    await visibleTimes(fourth)
+    await nav('进入江湾校区')
+    await nav('地图复位')
+    await show('.tn-pin[aria-label="江湾A教学楼"] .tn-pin-times')
+    assert.equal(await stamps('.tn-pin[aria-label="江湾A教学楼"]'), '18:30')
+    log(
+        'PASS multi-event map markers / times and rooms / array ordering / 3D / linked details / narrow window / other campus'
+    )
+}
+async function inspectEveryOutline() {
+    const load = (n) => JSON.parse(fs.readFileSync(path.join(project, 'src', 'atlas', n + '.json'), 'utf8'))
+    const projections = load('projections')
+    const output = []
+    const { createHash } = require('node:crypto')
+    const hash = (v) => createHash('sha256').update(v).digest('hex')
+    for (const site of ['handan', 'jiangwan', 'fenglin', 'zhangjiang']) {
+        const points = load(site)
+            .places.map((p) => ({ ...p, ...projections.markers[p.name] }))
+            .filter((p) => p.outline)
+        for (const mode of ['plan', 'air']) {
+            if ((await view("document.querySelector('.tn-geography').dataset.projection")) !== mode)
+                await nav('切换俯视角度')
+            for (let i = 0; i < points.length; i += 15) {
+                const batch = points.slice(i, i + 15)
+                const rows = await view(`(async()=>{
+                  const tick=()=>new Promise(resolve=>setTimeout(resolve,0))
+                  const rows=[]
+                  for(const name of ${JSON.stringify(batch.map((p) => p.name))}){
+                      document.querySelector('button[aria-label="检索地点"]').click()
+                      await tick()
+                      const label=Array.from(document.querySelectorAll('.tn-results button b')).find(el=>el.textContent===name)
+                      if(!label)throw Error('missing exact search result '+name)
+                      label.parentElement.click()
+                      await tick()
+                      const svg=document.querySelector('.tn-outline:not(.preview)')
+                      const body=svg?.querySelector('path')
+                      const b=document.querySelector('.tn-world').getBoundingClientRect()
+                      const w=document.querySelector('.tn-geography')
+                      const t=document.querySelector('.tn-place .tn-heading strong')
+                      if(!body||!t||t.textContent!==name)throw Error('wrong panel or outline '+name)
+                      const coords=body.getAttribute('d')
+                      const raw=coords.slice(1).split('Z')[0].split(' ').slice(0,2).map(Number)
+                      const vertex=new DOMPoint(...raw).matrixTransform(body.getScreenCTM())
+                      const offset=Math.hypot(vertex.x-b.x-(raw[0]+750)*b.width/3072,vertex.y-b.y-(raw[1]+710)*b.height/2816)
+                      const pin=Array.from(w.querySelectorAll('button.tn-pin[aria-pressed=true]')).find(el=>el.getAttribute('aria-label')===name)
+                      if(!pin)throw Error('selected pin missing: '+name)
+                      pin.click()
+                      await tick()
+                      if(document.querySelector('.tn-outline:not(.preview)'))throw Error('pin toggle failed '+name)
+                      rows.push({site:w.dataset.map,mode:w.dataset.projection,name,coords,offset})
+                  }
+                  return rows
+                })()`)
+                for (const [j, row] of rows.entries()) {
+                    assert.equal(row.site, site, row.name)
+                    assert.equal(row.mode, mode)
+                    const rings = projections[mode][row.name] ?? [batch[j].outline]
+                    assert.equal(row.coords, rings.map((r) => 'M' + r.join(' ') + 'Z').join(''), row.name)
+                    assert.ok(row.offset < 0.35, 'pixel error ' + row.name + ' ' + row.offset)
+                    output.push({
+                        site,
+                        mode,
+                        name: row.name,
+                        rings: rings.length,
+                        offset: row.offset,
+                        digest: hash(row.coords)
+                    })
+                }
+            }
+            log('PASS selected outlines and toggle', site, mode, points.length)
+        }
+    }
+    fs.writeFileSync(path.join(folder, 'outlines.json'), JSON.stringify(output))
+    log('PASS projected outlines', output.length, 'max offset', Math.max(...output.map((r) => r.offset)))
+}
+async function shuttleChecks() {
+    const links = opened.length
+    const cases = [
+        ['handan', '邯郸'],
+        ['jiangwan', '江湾'],
+        ['fenglin', '枫林'],
+        ['zhangjiang', '张江']
+    ]
+    const state = () => view("document.querySelector('.tn-geography').dataset.projection")
+    const at = async (name) =>
+        wait(
+            () => view("document.querySelector('.tn-shuttle')?.dataset.stop===" + JSON.stringify(name)),
+            name
+        )
+    for (const [site, name] of cases) {
+        await nav('进入' + name + '校区')
+        if ((await state()) === 'air') await nav('切换俯视角度')
+        await nav('地图复位')
+        assert.equal(await view("document.querySelector('.tn-tools').innerText.includes('卫星')"), false)
+        await capture('map-' + site)
+        const oldCenter = await view("document.querySelector('.tn-geography').dataset.center")
+        await nav('仅看校门')
+        await wait(
+            () =>
+                view(
+                    "document.querySelectorAll('.tn-geography .tn-pin[data-gate=true]').length===" +
+                        { handan: 26, jiangwan: 6, fenglin: 7, zhangjiang: 5 }[site]
+                ),
+            'all entrance markers ' + site
+        )
+        if (site === 'handan') await capture('gates')
+        await nav('仅看校门')
+        assert.equal(await view("document.querySelector('.tn-geography').dataset.center"), oldCenter)
+        await nav('查询校车班次')
+        await show('.tn-shuttle')
+        assert.ok(await view("document.querySelector('.tn-shuttle').dataset.stop.startsWith('" + name + "')"))
+        await nav('查询校车班次')
+        await onlyMap()
+    }
+    assert.equal(links, opened.length)
+    assert.equal(busReads.length, 0)
+    await nav('进入邯郸校区')
+    await nav('地图复位')
+    await nav('切换俯视角度')
+    for (const [q, key, count] of [
+        ['复旦源', 'heritage', 6],
+        ['五舍', 'wu', 11],
+        ['十舍', 'shi', 10],
+        ['南区正门', 'south', 0],
+        ['正大体育馆', 'zhengda', -1],
+        ['南区游泳馆', 'pool', -1],
+        ['北区体育馆', 'north-gym', -1],
+        ['南区田径场看台', 'stands', -1]
+    ]) {
+        await nav('检索地点')
+        await view(
+            `{const input=document.querySelector('.tn-lookup input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(q)});input.dispatchEvent(new Event('input',{bubbles:true}))}`
+        )
+        await wait(
+            () => view("document.querySelector('.tn-results b')?.textContent===" + JSON.stringify(q)),
+            q
+        )
+        await click('.tn-results button')
+        if (count >= 0) await show('.tn-place .tn-building-info')
+        else await show('.tn-outline:not(.preview)')
+        if (count > 0) {
+            await show('.tn-outline')
+            assert.ok(
+                await view(
+                    "document.querySelector('.tn-place .tn-building-info').innerText.includes('" +
+                        count +
+                        " 处楼体')"
+                )
+            )
+            if (key !== 'heritage')
+                assert.equal(
+                    await view(
+                        "document.querySelector('.tn-outline path').getAttribute('d').split('M').length-1"
+                    ),
+                    count
+                )
+        }
+        await capture('hd-' + key)
+        await nav('关闭地点')
+    }
+    await nav('切换俯视角度')
+    log(
+        'PASS four campus entrance layers, restored camera, heritage buildings, faculty housing and south gate'
+    )
+    await nav('检索地点')
+    await view(
+        `{const input=document.querySelector('.tn-lookup input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'邯郸到枫林');input.dispatchEvent(new Event('input',{bubbles:true}))}`
+    )
+    await wait(
+        () => view("document.querySelector('.tn-results b')?.textContent==='邯郸老化学楼校车站'"),
+        'route search'
+    )
+    await click('.tn-results button')
+    await at('邯郸老化学楼校车站')
+    await nav('前往江湾校区')
+    await at('邯郸理图校车站')
+    await click('.tn-shuttle .tn-bus-days button:nth-child(3)')
+    assert.equal(await view("document.querySelectorAll('.tn-shuttle .tn-bus-list time').length"), 40)
+    await capture('shuttle-handan')
+    await nav('前往张江校区')
+    await click('.tn-bus-heading button')
+    await at('张江一期校车站')
+    assert.equal(
+        await view("document.querySelector('.tn-bus-routes [aria-pressed=true] strong').textContent"),
+        '往邯郸'
+    )
+    await nav('前往枫林校区')
+    await at('张江二期校车站')
+    await click('.tn-bus-days button:nth-child(4)')
+    const times = () =>
+        view("[...document.querySelectorAll('.tn-bus-list time')].map(t=>t.textContent).join(' ')")
+    assert.equal(await times(), '09:00 11:00')
+    await click('.tn-bus-heading button')
+    await at('枫林西8号楼西南校车站')
+    assert.equal(await times(), '18:00 19:00 21:20')
+    await capture('shuttle-fenglin')
+    assert.equal(busReads.length, 0)
+    await click('.tn-shuttle .tn-bus-source button:first-of-type')
+    await wait(
+        () => view("!document.querySelector('.tn-shuttle .tn-bus-source button:disabled')"),
+        'shuttle publication refresh',
+        40000
+    )
+    await capture('shuttle-update')
+    if (process.env.FDU_SHUTTLE_QA) {
+        assert.ok(
+            await view(
+                "document.querySelector('.tn-shuttle .tn-bus-source span').textContent.includes('已核对')"
+            ),
+            'public timetable refresh'
+        )
+        log(
+            'PASS timetable update',
+            process.env.FDU_SHUTTLE_QA,
+            'GET HTML + PDF / valid directional timetables'
+        )
+        if (process.env.FDU_SHUTTLE_QA === 'recorded') {
+            await click('.tn-shuttle .tn-bus-source button:first-of-type')
+            await show('.tn-shuttle [role=alert]')
+        }
+    } else {
+        assert.equal(busReads.length, 1)
+        await show('.tn-shuttle [role=alert]')
+    }
+    assert.equal(await times(), '18:00 19:00 21:20')
+    await nav('前往邯郸校区')
+    await at('枫林西8号楼东南校车站')
+    await nav('前往江湾校区')
+    await at('枫林西8号楼西南校车站')
+    assert.equal(await times(), '')
+    await click('.tn-bus-heading button')
+    await at('江湾教学楼校车站')
+    await click('.tn-bus-days button:first-child')
+    await nav('前往邯郸校区')
+    await capture('shuttle-jiangwan')
+    await resize(395, 620)
+    await checkSmall()
+    await capture('shuttle-compact')
+    assert.ok(
+        await view(
+            "Array.from(document.querySelectorAll('.tn-shuttle,.tn-shuttle button,.tn-place-body')).every(n=>n.scrollWidth<=n.clientWidth+2)"
+        ),
+        'no horizontal overflow in compact view'
+    )
+    await resize(1440, 900)
+    await nav('关闭地点')
+    await nav('进入邯郸校区')
+    await nav('地图复位')
+    assert.equal(links, opened.length)
+    assert.ok(!errors.some((x) => /TypeError|ReferenceError|Content Security Policy|Uncaught/.test(x)))
+    log('PASS 7 boarding points / station routing / return / weekday & weekend / compact card')
+}
+async function campusMapChecks() {
+    async function plate(site, projection) {
+        await wait(
+            () =>
+                view(`(()=>{
+        const n=document.querySelector('.tn-geography')
+        const images=[...n.querySelectorAll('.tn-survey img')]
+        return n.dataset.map==='${site}'&&n.dataset.projection==='${projection}'&&images.length>0&&images.every(i=>i.complete&&i.naturalWidth>0&&i.src.includes('${site}-${projection}'))
+      })()`),
+            'all visible tiles loaded ' + site + ' ' + projection,
+            15000
+        )
+    }
+    const ids = [
+        ['handan', '邯郸', '光华楼', '光华大道'],
+        ['jiangwan', '江湾', '江湾图书馆', '江湾经一路'],
+        ['fenglin', '枫林', '枫林康泉图书馆', '枫林同生东路'],
+        ['zhangjiang', '张江', '张江第二教学楼', '张江日月环路（北）']
+    ]
+    const center = () => view("document.querySelector('.tn-geography').dataset.center")
+    const enterSearch = async (q) => {
+        await nav('检索地点')
+        await show('.tn-lookup input')
+        await view(
+            `{const el=document.querySelector('.tn-lookup input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,${JSON.stringify(q)});el.dispatchEvent(new Event('input',{bubbles:true}))}`
+        )
+        await wait(
+            () => view("document.querySelector('.tn-results b')?.textContent===" + JSON.stringify(q)),
+            'search ' + q
+        )
+        await click('.tn-results button')
+        await wait(
+            () => view("document.querySelector('.tn-place strong')?.textContent===" + JSON.stringify(q)),
+            'place ' + q
+        )
+    }
+    const anchors = []
+    for (const [id, name, landmark, street] of ids) {
+        await nav('进入' + name + '校区')
+        await nav('地图复位')
+        await plate(id, 'plan')
+        await capture('atlas-' + id)
+        await nav('切换俯视角度')
+        await plate(id, 'air')
+        await capture('air-' + id)
+        await nav('校区全景')
+        await nav('切换地名')
+        await plate(id, 'air')
+        assert.equal(await view("document.querySelectorAll('.tn-geography .tn-pin,.tn-road-name').length"), 0)
+        await capture('panorama-' + id)
+        await nav('切换地名')
+        await nav('地图复位')
+        await nav('切换地图')
+        await show('.tn-world.city')
+        await nav(name + '校区')
+        await view(
+            "Array.from(document.querySelectorAll('.tn-place button')).find(el=>el.textContent.includes('进入校区')).click()"
+        )
+        await plate(id, 'air')
+        await enterSearch(landmark)
+        await plate(id, 'air')
+        await show('.tn-outline')
+        await capture('detail-' + id)
+        await click('.tn-place .tn-atlas-links button:first-child')
+        assert.equal(opened.at(-1), 'https://m.thepaper.cn/baijiahao_7152818')
+        await click('.tn-place .tn-atlas-links button:nth-child(2)')
+        assert.ok(opened.at(-1).startsWith('https://jijian.fudan.edu.cn/'))
+        if (id === 'fenglin')
+            assert.ok(await view("document.querySelector('.tn-place .tn-info').innerText.includes('169 人')"))
+        await nav('关闭地点')
+        if (id === 'handan') {
+            await nav('切换地名')
+            const point = await view(`(()=>{
+                const box=document.querySelector('.tn-world').getBoundingClientRect()
+                return [Math.round(box.left+(959.6+750)*box.width/3072),Math.round(box.top+(213+710)*box.height/2816)]
+            })()`)
+            const debug = win.webContents.debugger
+            debug.attach('1.3')
+            try {
+                for (const type of ['mousePressed', 'mouseReleased']) {
+                    await debug.sendCommand('Input.dispatchMouseEvent', {
+                        type,
+                        x: point[0],
+                        y: point[1],
+                        button: 'left',
+                        buttons: type === 'mousePressed' ? 1 : 0,
+                        clickCount: 1
+                    })
+                    await delay(100)
+                }
+            } finally {
+                debug.detach()
+            }
+            await wait(
+                () => view("document.querySelector('.tn-place strong')?.textContent==='光华楼西主楼'"),
+                'unlabelled west tower facade hit'
+            )
+            await nav('关闭地点')
+            await nav('切换地名')
+            log('PASS unlabelled 3D west tower facade pointer hit')
+            await enterSearch('复旦源')
+            await plate(id, 'air')
+            await capture('historical-core')
+            await nav('关闭地点')
+        }
+        if (id === 'zhangjiang') {
+            await enterSearch('张江图书馆')
+            assert.ok(await view("document.querySelector('.tn-place .tn-info').innerText.includes('86 人')"))
+            await nav('关闭地点')
+        }
+        await nav('切换俯视角度')
+        await enterSearch(street)
+        await show('.tn-road-active')
+        await plate(id, 'plan')
+        await capture('street-' + id)
+        anchors.push(await center())
+        await nav('关闭地点')
+    }
+    for (const [i, [id, name]] of ids.entries()) {
+        await nav('进入' + name + '校区')
+        await plate(id, 'plan')
+        assert.equal(await center(), anchors[i])
+    }
+    await shuttleChecks()
+    await enterSearch('江湾图书馆')
+    await plate('jiangwan', 'plan')
+    await nav('切换俯视角度')
+    await delay(330)
+    const prev = await center()
+    await reload()
+    await plate('jiangwan', 'air')
+    assert.equal(await center(), prev)
+    await show('.tn-place')
+    await nav('关闭地点')
+    await nav('切换俯视角度')
+    await nav('进入邯郸校区')
+    await nav('地图复位')
+    await plate('handan', 'plan')
+    log(
+        'PASS four campus detail maps / city portal / terrain tiles / 3D / roads / cross-campus lookup / independent cameras and reload'
+    )
+}
 async function testCamera() {
     const state = () =>
         view(
@@ -750,6 +1268,20 @@ async function run() {
     await wait(() => view("document.querySelectorAll('.tn-bulletin').length===3"), 'data')
     assert.ok(await js("document.querySelector('.plugin-drag-region')?.getBoundingClientRect().width>0"))
     log('PASS ZIP handshake / login / setup / live services / drag region')
+    if (process.env.FDU_MAP_AGENDA_QA) {
+        await checkMapAgenda()
+        return
+    }
+    if (process.env.FDU_SHUTTLE_QA) {
+        await resize(1440, 900)
+        if (process.env.FDU_SHUTTLE_QA === 'outline') {
+            await inspectEveryOutline()
+            return
+        }
+        await shuttleChecks()
+        log('PASS shuttle checks completed')
+        return
+    }
     await capture('decisions-1000')
     assert.ok(
         await view(`(()=>{
@@ -1070,6 +1602,7 @@ async function run() {
     await onlyMap()
     log('PASS switching pages during close cancels the old callback')
     await testCamera()
+    await campusMapChecks()
     await layout('campus')
     await capture('city')
     await click('.tn-inset-main button:nth-child(5)')

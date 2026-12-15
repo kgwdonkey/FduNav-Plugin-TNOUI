@@ -1,10 +1,13 @@
 import { useMemo } from 'react'
-import { paths, streets, roadLabels, roadByName } from './roads'
+import { roadLabels, roadByName } from './roads'
+import { maps, type Site } from './atlas'
 import type { Place } from './model'
 import type { Nav } from './ui'
 
 export function Streets({
     atlas,
+    site,
+    tilt,
     k,
     labels,
     pins,
@@ -14,6 +17,8 @@ export function Streets({
     select
 }: {
     atlas: { x: number; y: number; w: number; h: number }
+    site: Site
+    tilt: number
     k: number
     labels: boolean
     pins: Place[]
@@ -22,7 +27,8 @@ export function Streets({
     enabled: boolean
     select: (name: string) => void
 }) {
-    const roads = useMemo(() => roadLabels(k, pins, selected), [k, pins, selected])
+    const { paths, streets } = maps[site]
+    const roads = useMemo(() => roadLabels(k, pins, selected, site, tilt), [k, pins, selected, site, tilt])
     const active = roadByName.get(selected),
         over = roadByName.get(hover ?? '')
     return (
@@ -33,7 +39,7 @@ export function Streets({
                 width={atlas.w}
                 height={atlas.h}
                 viewBox={[atlas.x, atlas.y, atlas.w, atlas.h].join(' ')}
-                style={{ transform: 'scale(' + k + ')' }}
+                style={{ transform: 'scale(' + k + ',' + k * tilt + ')' }}
             >
                 {k >= 0.7 && <path d={paths} className="tn-lanes" />}
                 {streets.map((s) => (
@@ -58,12 +64,15 @@ export function Streets({
                         aria-pressed={selected === r.name}
                         style={{
                             left: (r.x - atlas.x) * k,
-                            top: (r.y - atlas.y) * k,
-                            transform: 'translate(-50%,-50%) rotate(' + r.angle + 'deg)'
+                            top: (r.y - atlas.y) * k * tilt,
+                            transform:
+                                'translate(-50%,-50%) rotate(' +
+                                (Math.atan(Math.tan((r.angle * Math.PI) / 180) * tilt) * 180) / Math.PI +
+                                'deg)'
                         }}
                         onClick={() => select(selected === r.name ? '' : r.name)}
                     >
-                        {r.name}
+                        {roadByName.get(r.name)?.label || r.name}
                     </button>
                 ))}
         </>

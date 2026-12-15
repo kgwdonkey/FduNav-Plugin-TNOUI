@@ -1,4 +1,5 @@
 import { libraryInfo } from './campus'
+import { maps, siteTitles, roofY, type Site } from './atlas'
 import { CampusInset } from './Inset'
 import { destinations } from './model'
 import { timeLabel } from '@host/shared/calendar'
@@ -38,13 +39,35 @@ function Feed({ data: d, nav }: BoardProps) {
         </Label>
     )
 }
+function CampusPortrait({ site, wide = false }: { site: Site; wide?: boolean }) {
+    if (site === 'handan')
+        return (
+            <img
+                src={wide ? './media/Guanghua-Roalood.jpg' : './media/Guanghua-Xie.jpg'}
+                alt="复旦大学光华楼"
+            />
+        )
+    const map = maps[site],
+        p = map.places.find((v) => v.name === map.major[0])!
+    const width = wide ? 350 : 120,
+        height = wide ? 100 : 155
+    const u = (p.x + 750 - width / 2) / (3072 - width),
+        v = (p.y - roofY(p, true) + 710 - height / 2) / (2816 - height)
+    return (
+        <img
+            src={'./atlas/' + site + '-air.webp'}
+            alt={siteTitles[site] + '校区斜俯视图'}
+            style={{ objectFit: 'none', objectPosition: u * 100 + '% ' + v * 100 + '%' }}
+        />
+    )
+}
 function Agenda({ data: d, nav }: BoardProps) {
     const item = d.next
     return (
         <Label title="课程与日程" icon="calendar">
             <div className="tn-portrait-band">
-                <img src="./media/Guanghua-Roalood.jpg" alt="复旦大学光华楼" />
-                <span>{d.week ? '第 ' + d.week + ' 教学周' : '邯郸校区 · 光华楼'}</span>
+                <CampusPortrait site={nav.site} wide />
+                <span>{d.week ? '第 ' + d.week + ' 教学周' : siteTitles[nav.site] + '校区'}</span>
             </div>
             {item ? (
                 <button className="tn-next" onClick={() => nav.toggle('calendar')}>
@@ -194,13 +217,13 @@ export function Overview({ data: d, nav }: BoardProps) {
     const n = d.next,
         first = d.pending[0]
     const ratio = d.done / Math.max(d.todos.length, 1)
-    const lib = libraryInfo('邯郸校区', d.library)?.count
+    const lib = libraryInfo(siteTitles[nav.site] + '校区', d.library)?.count
     return (
         <div className="tn-a-body">
             <div className="tn-profile">
                 <button className="tn-photo" onClick={() => nav.toggle('area')}>
-                    <img src="./media/Guanghua-Xie.jpg" alt="光华楼" />
-                    <b>光华楼</b>
+                    <CampusPortrait site={nav.site} />
+                    <b>{siteTitles[nav.site]}校区</b>
                 </button>
                 <button className="tn-course" onClick={() => nav.toggle('calendar')}>
                     <Badge index={n ? titleIcon(n.title) : 'calendar'} size={44} />

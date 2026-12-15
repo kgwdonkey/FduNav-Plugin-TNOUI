@@ -1,7 +1,7 @@
 import { resolve } from 'node:path'
-import { copyFile, readFile, writeFile } from 'node:fs/promises'
-import {root, host, vite} from './host.mjs'
-const {build} = await vite()
+import { copyFile, readFile, writeFile, mkdir, rm } from 'node:fs/promises'
+import { root, host, vite } from './host.mjs'
+const { build } = await vite()
 await build({
     root,
     base: './',
@@ -42,6 +42,7 @@ await build({
     ],
     resolve: {
         alias: {
+            'pdfjs-dist': resolve(host, 'node_modules/pdfjs-dist'),
             '@host': resolve(host, 'src'),
             // Use the theme's explicit-query card in the bundled stock dashboard, too.
             './CampusCardWidget': resolve(root, 'src/Card.tsx'),
@@ -58,6 +59,13 @@ await build({
         chunkSizeWarningLimit: 1800
     }
 })
+// Only the new atlas tiles are needed at runtime. Retain the legacy plate in source.
+await rm(resolve(root, 'dist/media/detail.jpg'), { force: true })
+await mkdir(resolve(root, 'dist/docs'), { recursive: true })
+for (const campus of ['handan', 'jiangwan', 'fenglin', 'zhangjiang']) {
+    const file = campus + '.md'
+    await copyFile(resolve(root, 'docs', file), resolve(root, 'dist/docs', file))
+}
 for (const file of ['plugin.json', 'README.md', 'LICENSE']) {
     await copyFile(resolve(root, file), resolve(root, 'dist', file))
 }
