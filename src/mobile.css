@@ -524,13 +524,17 @@ html.tn-mobile {
         display: none;
     }
 }
-@media (max-height: 350px) {
+/* Keep navigation available on short landscape phones. In the smaller
+   space above a software keyboard, give the panel the entire height. */
+@media (max-height: 350px) and (max-width: 567px), (max-height: 299px) {
     .tn-mobile .tn-app:has(.tn-floating) {
         --tabs: 0px;
     }
     .tn-mobile .tn-app:has(.tn-floating) .tn-tabs {
         display: none;
     }
+}
+@media (max-height: 350px) {
     .tn-mobile .tn-app .tn-filter-window {
         overflow: auto;
     }
@@ -596,6 +600,9 @@ html.tn-mobile {
     }
     .tn-mobile .tn-app .tn-tools {
         max-height: calc(var(--panel-height) - 12px);
+    }
+    .tn-mobile .tn-app .tn-tools[data-more='true'] {
+        left: 88px;
     }
     .tn-mobile .tn-app .tn-tools[data-more='false'] {
         inset: var(--hud) 8px var(--tabs) auto;

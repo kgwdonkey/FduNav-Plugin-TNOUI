@@ -696,7 +696,7 @@ async function jiangwanChecks() {
         await wait(
             () =>
                 view(
-                    "[...document.querySelectorAll('.tn-survey img')].every(el=>el.complete&&el.naturalWidth>0)"
+                    "!document.querySelector('.tn-survey canvas:not([data-ready])') && [...document.querySelectorAll('.tn-survey img')].every(el=>el.complete&&el.naturalWidth>0)"
                 ),
             'survey tiles settled'
         )
@@ -1211,8 +1211,11 @@ async function campusMapChecks() {
             () =>
                 view(`(()=>{
         const n=document.querySelector('.tn-geography')
-        const images=[...n.querySelectorAll('.tn-survey img')]
-        return n.dataset.map==='${site}'&&n.dataset.projection==='${projection}'&&images.length>0&&images.every(i=>i.complete&&i.naturalWidth>0&&i.src.includes('${site}-${projection}'))
+        const images=[...n.querySelectorAll('.tn-survey img,.tn-survey canvas')]
+        if(n.querySelector('.tn-survey canvas:not([data-ready])')) return false
+        return n.dataset.map==='${site}'&&n.dataset.projection==='${projection}'&&images.length>0&&images.every(i=>
+            i instanceof HTMLCanvasElement ? i.width>0&&i.dataset.src.includes('${site}-${projection}') :
+            i.complete&&i.naturalWidth>0&&i.src.includes('${site}-${projection}'))
       })()`),
             'all visible tiles loaded ' + site + ' ' + projection,
             15000

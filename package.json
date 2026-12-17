@@ -10,6 +10,7 @@
     "package": "npm run build && python scripts/package.py",
     "test": "node --test tests/unit.mjs",
     "test:mobile": "python tests/mobile.py",
+    "test:performance": "python tests/performance.py",
     "test:electron": "node tests/electron.mjs"
   }
 }

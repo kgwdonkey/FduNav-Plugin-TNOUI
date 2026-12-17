@@ -19,7 +19,7 @@ mobile = Path(os.environ.get("FDUNAV_MOBILE_ROOT", root.parent / "FduNav-Mobile"
 
 
 @contextmanager
-def runtime():
+def runtime(themed=True, width=390, height=844):
     bundle = mobile / "modules/fdunav/assets/runtime.cjs"
     if not bundle.is_file():
         raise RuntimeError("请先在 FduNav-Mobile 中运行 npm run build")
@@ -33,13 +33,13 @@ def runtime():
         assert manifest == json.loads((root / "plugin.json").read_text(encoding="utf8"))
         installed = dict(directory=directory, manifest=manifest, enabled=True)
         (home / "plugins/catalog.json").write_text(
-            json.dumps(dict(application=manifest["id"], installed=[installed])), encoding="utf8"
+            json.dumps(dict(application=manifest["id"] if themed else None, installed=[installed])), encoding="utf8"
         )
         ready = home / "ready"
         config = home / "config.json"
         config.write_text(json.dumps(dict(
             home=folder, ready=str(ready), key=secrets.token_hex(32), platform="android",
-            width=390, height=844, version="1.0.0"
+            width=width, height=height, version="1.0.0"
         )), encoding="utf8")
         server = subprocess.Popen(["node", str(bundle), str(config)], cwd=mobile)
         try:
@@ -59,7 +59,7 @@ def runtime():
                 server.wait()
 
 
-def check(page, info):
+def prepare(page, info, signed_in=False):
     # Keep the real iframe handshake, SDK, plugin storage, settings and native
     # renderer. Only account and school data are fixtures. No actual sign-in.
     errors = []
@@ -75,7 +75,8 @@ def check(page, info):
                       weeks=[1], weekday=3, startUnit=1, endUnit=2)],
         updatedAt=today.isoformat()
     )
-    account = dict(username=None, status="signed-out", lastLogin=None, message="")
+    account = dict(username="demo" if signed_in else None,
+                   status="signed-in" if signed_in else "signed-out", lastLogin=None, message="")
     notice = dict(title="关于本学期教学安排和课程调整的通知", url="https://example.invalid/demo",
                   sourceName="教务处", sourceId="test", published=today.isoformat(), read=False)
     content = notice["title"] + "\n一、教学安排\n" + "请同学们查看课表，提前确认上课时间和地点。\n" * 16
@@ -107,7 +108,12 @@ def check(page, info):
 
     origin = info["origin"]
     page.route(origin + "/invoke", invoke)
-    page.goto(origin + "/#" + info["renderer"], wait_until="domcontentloaded")
+    return origin + "/#" + info["renderer"], errors
+
+
+def check(page, info):
+    url, errors = prepare(page, info)
+    page.goto(url, wait_until="domcontentloaded")
     app = page.frame_locator("iframe").first
     find = app.locator
 
@@ -127,6 +133,13 @@ def check(page, info):
         tap(f'.tn-tabs [data-route="{name}"]')
         expect(find(f'.tn-tabs [data-route="{name}"]')).to_have_attribute("aria-current", "page")
 
+    def hit_test(selector):
+        for button in find(selector).all():
+            assert button.evaluate("""el => {
+                const r = el.getBoundingClientRect()
+                return el.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2))
+            }"""), (page.viewport_size, button.get_attribute("aria-label"))
+
     def size(w, h):
         page.set_viewport_size(dict(width=w, height=h))
         expect(find("html")).to_have_css("width", f"{w}px")
@@ -140,6 +153,7 @@ def check(page, info):
     expect(find(".tn-launch")).to_have_count(0)
     expect(find(".tn-tabs")).to_have_count(0)
     expect(find(".tn-fit")).to_have_count(0)
+    expect(find(".tn-survey")).to_have_count(0)
     find("#account-username").fill("demo")
     size(320, 310)
     find("#account-password").fill("local-fixture")
@@ -148,6 +162,12 @@ def check(page, info):
     size(390, 844)
     tab("campus")
     expect(find(".tn-map-next")).to_contain_text("数学分析")
+    expect(find(".tn-survey canvas:not(.tn-plate)[data-ready]").first).to_be_attached()
+    expect(find(".tn-survey canvas:not([data-ready])")).to_have_count(0)
+    assert find(".tn-survey").evaluate("""el => {
+        const plate = el.querySelector('.tn-plate')
+        return plate.width === 1152 && el.querySelectorAll('canvas').length <= 7
+    }""")
     capture("map")
     tap(".tn-map-next")
     expect(find(".tn-place")).to_be_visible()
@@ -164,15 +184,30 @@ def check(page, info):
         page.wait_for_timeout(60)
 
     world = find(".tn-geography")
+    # Exercise an older WebView's image fallback and a fresh bitmap after switching back.
+    world.evaluate("() => {window.savedBitmap = window.createImageBitmap; window.createImageBitmap = undefined}")
+    tap(".tn-map-strip [data-site='zhangjiang']")
+    expect(find(".tn-survey img:not(.tn-plate)").first).to_be_attached()
+    find(".tn-survey").evaluate("el => Promise.all([...el.querySelectorAll('img')].map(i => i.decode()))")
+    world.evaluate("() => {window.createImageBitmap = window.savedBitmap; delete window.savedBitmap}")
     tap(".tn-map-strip .tn-sites-row button:nth-child(2)")
     expect(world).to_have_attribute("data-map", "jiangwan")
     tap(".tn-air-switch")
     expect(world).to_have_attribute("data-projection", "air")
+    expect(find(".tn-survey canvas:not(.tn-plate)[data-ready]").first).to_be_attached()
+    print("PASS delayed map loading, bitmap tiles and image fallback")
     before = float(world.get_attribute("data-zoom"))
     touch("Start", (155, 360), (235, 360))
     touch("Move", (115, 360), (275, 360))
+    scale = "() => new DOMMatrix(getComputedStyle(document.querySelector('.tn-world')).transform).a"
+    assert abs(world.evaluate(scale) - 2) < 0.01
     touch("End")
     assert abs(float(world.get_attribute("data-zoom")) - before * 2) < 0.01
+    assert world.evaluate(scale) == 1
+    touch("Start", (115, 360), (275, 360))
+    touch("Move", (135, 360), (255, 360))
+    touch("Cancel")
+    assert world.evaluate(scale) == 1
     center = world.get_attribute("data-center")
     touch("Start", (140, 431))
     touch("Move", (120, 361))
@@ -202,27 +237,85 @@ def check(page, info):
         expect(find(".tn-world.city .tn-pin")).to_have_count(4)
         for pin in find(".tn-world.city .tn-pin").all():
             expect(pin).to_be_in_viewport(ratio=0.999)
-            assert pin.evaluate("""el => {
-                const r = el.getBoundingClientRect()
-                return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
-            }"""), pin.get_attribute("aria-label")
+        hit_test(".tn-world.city .tn-pin")
         expect(find(".tn-map-strip .tn-key")).to_be_in_viewport(ratio=0.999)
         capture(f"city-{w}")
     tap(".tn-map-strip button")
     print("PASS campus switch, tilt, pinch, pan, cancel, shuttle and sheet gestures")
 
+    # Rotate the same WebView without relaunching. Include a smaller tablet,
+    # two iPad sizes and a narrow split view crossing both layout breakpoints.
+    tablets = [(600, 960), (960, 600), (834, 1194), (1194, 834),
+               (1024, 1366), (1366, 1024), (507, 1024), (834, 1194)]
+    size(*tablets[0])
+    tap(".tn-more")
+    position = world.get_attribute("data-center")
+    zoom = world.get_attribute("data-zoom")
+    for w, h in tablets[1:]:
+        size(w, h)
+        expect(find(".tn-more")).to_have_attribute("aria-expanded", "true")
+        expect(world).to_have_attribute("data-center", position)
+        expect(world).to_have_attribute("data-zoom", zoom)
+        hit_test(".tn-map-strip button, .tn-tools button, .tn-tabs button")
+    tap(".tn-more")
+    # A rotation can interrupt a two-finger gesture before pointerup.
+    touch("Start", (370, 510), (450, 510))
+    touch("Move", (340, 510), (480, 510))
+    assert world.evaluate(scale) > 1
+    size(1194, 834)
+    touch("Cancel")
+    assert world.evaluate(scale) == 1
+    center = world.get_attribute("data-center")
+    touch("Start", (620, 450))
+    touch("Move", (555, 390))
+    touch("End")
+    assert center != world.get_attribute("data-center")
+    expect(find(".tn-place")).to_have_count(0)
+
     tap('[aria-label="检索地点"]')
     find(".tn-lookup input").fill("光华楼")
+    size(834, 1194)
+    expect(find(".tn-lookup input")).to_have_value("光华楼")
     size(320, 300)
     expect(find(".tn-results button").first).to_be_in_viewport(ratio=0.95)
     tap(".tn-results button")
     size(320, 568)
     expect(find(".tn-place .tn-heading")).to_contain_text("光华楼")
     sheet = find(".tn-place")
-    assert sheet.bounding_box()["y"] > 230
-    size(844, 390)
-    assert sheet.bounding_box()["width"] < 422
+    pin = find('.tn-pin[aria-pressed="true"]')
+    for w, h in [(844, 390), (390, 844), *tablets]:
+        size(w, h)
+        expect(sheet).to_have_attribute("data-full", "false")
+        expect(pin).to_be_in_viewport(ratio=0.99)
+        docked = w >= 760 or (w >= 568 and h <= 500)
+        box, label = sheet.bounding_box(), pin.bounding_box()
+        if docked:
+            assert box["width"] < w / 2 and label["x"] > box["x"] + box["width"]
+        else:
+            assert box["width"] == w and label["y"] + label["height"] < box["y"]
+        hit_test(".tn-place .tn-dismiss, .tn-place .tn-fit, .tn-tabs button")
+        capture(f"rotate-{w}x{h}")
+    tap(".tn-fit")
+    size(1194, 834)
+    expect(sheet).to_have_attribute("data-full", "true")
+    expect(sheet).to_contain_text("光华楼")
+    tap(".tn-fit")
+    expect(pin).to_be_in_viewport(ratio=0.99)
     tap(".tn-dismiss")
+    tab("week")
+    size(507, 1024)
+    day = find('.tn-daypicker button:nth-child(5)')
+    day.tap()
+    for w, h in [(834, 1194), (1194, 834), (507, 1024)]:
+        size(w, h)
+        if w == 507:
+            expect(day).to_have_attribute("aria-pressed", "true")
+        else:
+            expect(find(".tn-timetable")).to_contain_text("数学分析")
+        hit_test(".tn-dismiss, .tn-tabs button")
+        capture(f"week-{w}x{h}")
+    tab("campus")
+    print("PASS tablet orientation, split view, interrupted pinch, search, selected place and timetable")
     tap(".tn-layer-tool")
     tap(".tn-filter-tabs button:last-child")
     find(".tn-filter-head input").fill("光华楼")
@@ -235,12 +328,18 @@ def check(page, info):
     tap(".tn-dismiss")
     print("PASS search results with keyboard, rotation, place sheet and map layers")
 
-    for w, h in [(320, 568), (390, 844), (430, 932), (844, 390), (768, 1024)]:
+    for w, h in [(320, 568), (360, 640), (390, 844), (430, 932), (568, 320), (844, 390),
+                 (768, 1024), (1024, 768)]:
         size(w, h)
         for name in ["dashboard", "week", "notices", "apps", "campus"]:
             tab(name)
             if name == "campus":
                 expect(find(".tn-tools")).to_be_in_viewport(ratio=0.99)
+                tap(".tn-more")
+                expect(find(".tn-more")).to_have_attribute("aria-expanded", "true")
+                hit_test(".tn-map-strip button, .tn-tools button, .tn-tabs button")
+                capture(f"tools-{w}")
+                tap(".tn-more")
             else:
                 expect(find(".tn-dismiss")).to_be_in_viewport(ratio=0.99)
                 assert find(".tn-floating").evaluate("e => e.scrollWidth <= e.clientWidth + 1")
@@ -297,7 +396,7 @@ def check(page, info):
     expect(find(".tn-tabs, .tn-map-next, .tn-place")).to_have_count(0)
     expect(find(".tn-recovery")).to_have_count(0)
     assert not errors, errors
-    print("PASS five screen sizes, navigation, app directory, settings, host manager and logout")
+    print("PASS eight screen sizes, navigation, expanded tools, app directory, settings, host manager and logout")
 
 
 if __name__ == "__main__":

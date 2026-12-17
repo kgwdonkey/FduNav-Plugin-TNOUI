@@ -54,6 +54,7 @@ import { Icon, Key, type BoardProps } from './ui'
 import { when } from './data'
 import { WeatherWidget } from '@host/renderer/src/WeatherWidget'
 
+const services = new Set(['理科图书馆', '文科图书馆', '江湾图书馆', '枫林康泉图书馆', '张江图书馆', ...halls])
 const campusX = campuses.map((p) => p.x)
 const campusY = campuses.map((p) => p.y)
 const cityBounds = [
@@ -251,6 +252,9 @@ export function CampusMap(props: MapProps) {
     const ref = useRef<HTMLDivElement>(null)
     const [size, resize] = useState({ width: innerWidth, height: innerHeight, mobile })
     const [camera, setCamera] = useState(() => bounds(cameras[mode], size, detail, tilt))
+    // During a pinch the compositor scales the last settled map, including
+    // the labels. Rebuild tiles and text at the final scale on release.
+    const [pinchStart, setPinchStart] = useState<Camera>()
     const [under, setUnder] = useState<Place>()
     const [hint, hover] = useState<{ p: Place; pos: XY } | null>(null)
     const drag = useRef<{
@@ -271,12 +275,16 @@ export function CampusMap(props: MapProps) {
         frame = useRef(0)
     const active = useRef(mode),
         previousFocus = useRef(focusId)
-    const k = base(size) * camera.zoom,
+    const layout = pinchStart ?? camera
+    const k = base(size) * layout.zoom,
         a = atlas(detail, size)
     const ky = k * tilt
     const pins = detail ? survey.places : campuses
-    const x = size.width / 2 - camera.x * k,
-        y = size.height / 2 - camera.y * ky
+    const x = size.width / 2 - layout.x * k,
+        y = size.height / 2 - layout.y * ky
+    const ratio = camera.zoom / layout.zoom
+    const translateX = size.width / 2 + (a.x - camera.x) * k * ratio
+    const translateY = size.height / 2 + (a.y - camera.y) * ky * ratio
     const upcoming = building(data.next?.location ?? '')
     const target =
         selected ||
@@ -394,6 +402,7 @@ export function CampusMap(props: MapProps) {
         }
     }, [open, allow, searchOpen, mode, size, tilt, props.showTools])
     function stop() {
+        setPinchStart(undefined)
         haltEdge()
         cancelAnimationFrame(frame.current)
         frame.current = 0
@@ -562,6 +571,7 @@ export function CampusMap(props: MapProps) {
         const d = drag.current
         if (d) {
             if (!d.touch || d.second || e.pointerType !== 'touch' || e.pointerId === d.id) return
+            setPinchStart(live.current)
             d.second = { id: e.pointerId, last: start }
             d.moved = blocked.current = true
             e.currentTarget.setPointerCapture(d.id)
@@ -611,6 +621,7 @@ export function CampusMap(props: MapProps) {
                 d.last = d.second.last
             }
             d.second = undefined
+            setPinchStart(undefined)
         } else drag.current = null
         persist()
     }
@@ -659,38 +670,25 @@ export function CampusMap(props: MapProps) {
     const originX = x,
         originY = y
 
+    // Priority is independent of the camera. Rank each location once, not
+    // inside every comparison of every drag or zoom frame.
+    const ranked = useMemo(() => {
+        function rank(p: Place) {
+            if (p.name === target) return -3
+            if (layers.individual[p.name] === true) return -2.6
+            if (flags.agenda && schedule.has(p.name)) return -2.5
+            if (p.kind === '校车站') return -1.5
+            if (p.gate) return gates ? -1.4 : 8
+            return services.has(p.name) ? -2 : priority(p)
+        }
+        return pins.map((p) => ({ p, r: rank(p) })).sort((a, b) => a.r - b.r)
+    }, [pins, target, layers.individual, flags.agenda, schedule, gates])
     const names = useMemo(() => {
         const taken: { x: number; y: number; w: number; h: number }[] = []
-        const sorted: Place[] = pins.slice().sort((a, b) => rank(a) - rank(b))
-        function rank(p: Place) {
-            return p.name === target
-                ? -3
-                : layers.individual[p.name] === true
-                  ? -2.6
-                  : flags.agenda && schedule.has(p.name)
-                    ? -2.5
-                    : p.kind === '校车站'
-                      ? -1.5
-                      : p.gate
-                        ? gates
-                            ? -1.4
-                            : 8
-                        : [
-                                '理科图书馆',
-                                '文科图书馆',
-                                '江湾图书馆',
-                                '枫林康泉图书馆',
-                                '张江图书馆',
-                                ...halls
-                            ].includes(p.name)
-                          ? -2
-                          : priority(p)
-        }
         const result: MapPin[] = []
         // Do not place labels from buildings behind the high-rise on its facade.
         const tower = air && site === 'handan' ? footprint(byName.get('光华楼')!, true) : null
-        for (const p of sorted) {
-            const r = rank(p)
+        for (const { p, r } of ranked) {
             if (gates ? !p.gate : p.name !== selected && (!labelOn(p, layers) || (!labels && detail)))
                 continue
             if (
@@ -809,7 +807,7 @@ export function CampusMap(props: MapProps) {
         }
         return result
     }, [
-        pins,
+        ranked,
         detail,
         k,
         ky,
@@ -970,11 +968,13 @@ export function CampusMap(props: MapProps) {
                     style={{
                         width: a.w * k,
                         height: a.h * ky,
-                        transform: 'translate3d(' + (x + a.x * k) + 'px,' + (y + a.y * ky) + 'px,0)'
+                        transform: `translate3d(${translateX}px,${translateY}px,0) scale(${ratio})`
                     }}
                 >
                     {detail ? (
-                        <SurveyLayer site={site} k={k} tilt={tilt} x={x} y={y} air={air} size={size} />
+                        (!mobile || allow) && (
+                            <SurveyLayer site={site} k={k} tilt={tilt} x={x} y={y} air={air} size={size} />
+                        )
                     ) : (
                         <div
                             className="tn-terrain"

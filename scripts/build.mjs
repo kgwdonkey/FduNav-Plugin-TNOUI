@@ -1,4 +1,5 @@
 import { resolve } from 'node:path'
+import { createRequire } from 'node:module'
 import { copyFile, readFile, writeFile, mkdir, rm } from 'node:fs/promises'
 import { root, host as desktop, mobileHost, checkMobileHost, vite } from './host.mjs'
 const { build } = await vite()
@@ -89,7 +90,18 @@ await copyFile(resolve(root, 'index.html'), resolve(root, 'dist/index.html'))
 // Only the new atlas tiles are needed at runtime. Retain the legacy plate in source.
 await rm(resolve(root, 'dist/media/detail.jpg'), { force: true })
 await mkdir(resolve(root, 'dist/docs'), { recursive: true })
+// A fallback under the detail tiles should not require a second
+// full-size map decode. Use the same Skia dependency as scripts/atlas.cjs.
+const { createCanvas, loadImage } = createRequire(resolve(desktop, 'package.json'))('@napi-rs/canvas')
 for (const campus of ['handan', 'jiangwan', 'fenglin', 'zhangjiang']) {
+    for (const projection of ['plan', 'air']) {
+        const stem = resolve(root, 'dist/atlas', campus + '-' + projection)
+        const preview = createCanvas(1152, 1056)
+        const ctx = preview.getContext('2d')
+        ctx.imageSmoothingQuality = 'high'
+        ctx.drawImage(await loadImage(stem + '.webp'), 0, 0, preview.width, preview.height)
+        await writeFile(stem + '-preview.webp', preview.toBuffer('image/webp', 78))
+    }
     const file = campus + '.md'
     await copyFile(resolve(root, 'docs', file), resolve(root, 'dist/docs', file))
 }
