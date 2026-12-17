@@ -1,4 +1,5 @@
 // Settings categories and built-in panels adapted from JackeryTU/FduNav-Plugin-BlueArchive (AGPL-3.0).
+import { mobile } from './mobile'
 import { useEffect, useMemo, useState } from 'react'
 import type { PluginClient, PluginViewState, PluginSettingRoute } from './sdk'
 import { Manager } from './Manager'
@@ -146,7 +147,14 @@ export function Settings({
     }, [route, link?.pluginId])
     useEffect(() => {
         const button = document.getElementById('tab-' + tab)
-        const reveal = () => button?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        const reveal = () => {
+            const bar = button?.parentElement
+            if (!bar) return
+            const style = getComputedStyle(bar)
+            bar.setAttribute('aria-orientation',
+                style.display === 'flex' && style.flexDirection === 'row' ? 'horizontal' : 'vertical')
+            button.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        }
         const observer = new ResizeObserver(reveal)
         if (button?.parentElement) observer.observe(button.parentElement)
         reveal()
@@ -154,7 +162,7 @@ export function Settings({
     }, [tab])
     return (
         <div className="settings-layout tno-settings">
-            <div className="settings-tabs" role="tablist" aria-label="设置分类" aria-orientation="vertical">
+            <div className="settings-tabs" role="tablist" aria-label="设置分类">
                 {settingsTabs.map((t) => (
                     <button
                         key={t.id}
@@ -205,7 +213,8 @@ export function Settings({
                         <span>
                             当前宿主不能嵌入「{owner}」。可在原生窗口选择「
                             {settingsTabs.find((t) => t.id === tab)?.label}
-                            」。若分类置灰，请先打开「消息偏好」。返回时选「插件」并按 Esc。
+                            」。若分类置灰，请先打开「消息偏好」。
+                            {mobile ? '轻触「返回整窗界面」返回。' : '返回时选「插件」并按 Esc。'}
                         </span>
                         <button onClick={openManager} className="secondary-button">
                             进入原生窗口

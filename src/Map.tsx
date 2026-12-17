@@ -14,7 +14,7 @@ import { labelOn, layerOf, togglePoint } from './layers'
 import { BusIcon } from './ShuttlePanel'
 import { stopByName } from './stops'
 import { nearestDeparture, routeQuery } from './shuttle'
-import { GateIcon, MapKey, MapLinks, SurveyLayer, SiteStrip } from './MapSurface'
+import { GateIcon, MapKey, MapLinks, SurveyLayer, CampusTabs, SiteStrip } from './MapSurface'
 import { Panel } from './Window'
 import { Streets, NearRoad } from './Streets'
 import { gateLabels, roadByName, roadAt, type MapPin } from './roads'
@@ -35,10 +35,34 @@ import {
 import { edgeSpeed } from './edge'
 import { agendaSize, indexMapAgenda } from './mapAgenda'
 import { DailyLocationList, PinTimes } from './MapAgendaView'
-import { atlas, base, bounds, initial, pan, zoomAt, wheelPixels, clamp, type Camera, type XY } from './camera'
+import { mobile } from './mobile'
+import {
+    atlas,
+    base,
+    bounds,
+    fitMobileMap,
+    initial,
+    pan,
+    pinch,
+    zoomAt,
+    wheelPixels,
+    clamp,
+    type Camera,
+    type XY
+} from './camera'
 import { Icon, Key, type BoardProps } from './ui'
 import { when } from './data'
 import { WeatherWidget } from '@host/renderer/src/WeatherWidget'
+
+const services = new Set(['理科图书馆', '文科图书馆', '江湾图书馆', '枫林康泉图书馆', '张江图书馆', ...halls])
+const campusX = campuses.map((p) => p.x)
+const campusY = campuses.map((p) => p.y)
+const cityBounds = [
+    Math.min(...campusX),
+    Math.min(...campusY),
+    Math.max(...campusX) - Math.min(...campusX),
+    Math.max(...campusY) - Math.min(...campusY)
+]
 
 export type Cameras = Record<View, Camera>
 interface MapProps extends BoardProps {
@@ -217,24 +241,50 @@ export function CampusMap(props: MapProps) {
         air = props.air && detail
     const mode: View = detail ? site : 'city'
     const tilt = air ? 0.8 : 1
+    const agenda = mobile && flags.agenda && !!data.next
+    const fitOnResize = useRef(
+        new Set<View>(
+            mobile && cameras.city.x === initial(false).x && cameras.city.zoom === initial(false).zoom
+                ? ['city']
+                : []
+        )
+    )
     const ref = useRef<HTMLDivElement>(null)
-    const [size, resize] = useState({ width: innerWidth, height: innerHeight })
+    const [size, resize] = useState({ width: innerWidth, height: innerHeight, mobile })
     const [camera, setCamera] = useState(() => bounds(cameras[mode], size, detail, tilt))
+    // During a pinch the compositor scales the last settled map, including
+    // the labels. Rebuild tiles and text at the final scale on release.
+    const [pinchStart, setPinchStart] = useState<Camera>()
     const [under, setUnder] = useState<Place>()
     const [hint, hover] = useState<{ p: Place; pos: XY } | null>(null)
-    const drag = useRef<{ id: number; start: XY; last: XY; moved: boolean } | null>(null)
+    const drag = useRef<{
+        id: number
+        start: XY
+        last: XY
+        moved: boolean
+        touch: boolean
+        second?: { id: number; last: XY }
+    } | null>(null)
+    const [more, setMore] = useState(false)
+    useEffect(() => {
+        if (props.covered || !props.showTools || selected || !open) setMore(false)
+    }, [props.covered, props.showTools, selected, open])
     const blocked = useRef(false)
     const live = useRef(camera),
         goal = useRef(camera.zoom),
         frame = useRef(0)
     const active = useRef(mode),
         previousFocus = useRef(focusId)
-    const k = base(size) * camera.zoom,
-        a = atlas(detail)
+    const layout = pinchStart ?? camera
+    const k = base(size) * layout.zoom,
+        a = atlas(detail, size)
     const ky = k * tilt
     const pins = detail ? survey.places : campuses
-    const x = size.width / 2 - camera.x * k,
-        y = size.height / 2 - camera.y * ky
+    const x = size.width / 2 - layout.x * k,
+        y = size.height / 2 - layout.y * ky
+    const ratio = camera.zoom / layout.zoom
+    const translateX = size.width / 2 + (a.x - camera.x) * k * ratio
+    const translateY = size.height / 2 + (a.y - camera.y) * ky * ratio
     const upcoming = building(data.next?.location ?? '')
     const target =
         selected ||
@@ -288,6 +338,7 @@ export function CampusMap(props: MapProps) {
     }
     function trackEdge(e: PointerEvent<HTMLDivElement>) {
         if (
+            mobile ||
             !open ||
             !allow ||
             searchOpen ||
@@ -351,6 +402,7 @@ export function CampusMap(props: MapProps) {
         }
     }, [open, allow, searchOpen, mode, size, tilt, props.showTools])
     function stop() {
+        setPinchStart(undefined)
         haltEdge()
         cancelAnimationFrame(frame.current)
         frame.current = 0
@@ -366,13 +418,17 @@ export function CampusMap(props: MapProps) {
     useLayoutEffect(() => {
         const measure = () => {
             const r = ref.current?.getBoundingClientRect()
-            if (r?.width && r.height) resize({ width: r.width, height: r.height })
+            if (r?.width && r.height) resize({ width: r.width, height: r.height, mobile })
         }
         const observer = new ResizeObserver(measure)
         observer.observe(ref.current!)
         measure()
         return () => observer.disconnect()
     }, [])
+    const mobileSelection = mobile && props.showPlace && !props.covered ? selected : ''
+    function fitMobile() {
+        return fitMobileMap(detail ? surveyBounds[site] : cityBounds, size, detail, tilt, agenda)
+    }
     useLayoutEffect(() => {
         stop()
         drag.current = null
@@ -380,25 +436,44 @@ export function CampusMap(props: MapProps) {
         setUnder(undefined)
         let c = active.current !== mode ? cameras[mode] : live.current
         active.current = mode
-        if (previousFocus.current !== focusId && picked) {
+        const refocus = previousFocus.current !== focusId
+        if (mobile && !picked && fitOnResize.current.has(mode)) c = fitMobile()
+        if ((refocus || mobileSelection) && picked) {
+            fitOnResize.current.delete(mode)
             const road = detail && roadByName.get(picked.name)
-            const inset = size.width > 720 ? Math.min(215, size.width * 0.18) : 0
+            // A portrait sheet covers the bottom. In landscape it docks on the left.
+            const sheet =
+                mobile && document.querySelector('.tn-place[data-full="false"]')?.getBoundingClientRect()
+            const side = sheet && sheet.width < size.width - 1
+            const inset = mobile
+                ? side
+                    ? sheet.width / 2
+                    : 0
+                : size.width > 720
+                  ? Math.min(215, size.width * 0.18)
+                  : 0
+            const lift =
+                sheet && !side
+                    ? (size.height - sheet.top - 48) / 2
+                    : !mobile && size.width <= 720
+                      ? size.height * 0.13
+                      : 0
             const [l, t, r, b] = road ? road.bounds : [picked.x, picked.y, picked.x, picked.y]
-            const zoom = road
-                ? Math.min(
-                      2.6,
-                      (size.width - 2 * inset - 58) / Math.max(1, r - l) / base(size),
-                      (size.height * 0.62) / Math.max(1, b - t) / base(size) / tilt
-                  )
-                : detail
-                  ? 2
-                  : 1.62
+            const zoom = !refocus
+                ? c.zoom
+                : road
+                  ? Math.min(
+                        2.6,
+                        (size.width - 2 * inset - 58) / Math.max(1, r - l) / base(size),
+                        (size.height * 0.62) / Math.max(1, b - t) / base(size) / tilt
+                    )
+                  : detail
+                    ? 2
+                    : 1.62
+            const scale = base(size) * clamp(zoom, a.min, a.max)
             c = {
-                x: (l + r) / 2 - inset / (base(size) * zoom),
-                y:
-                    (t + b) / 2 -
-                    roofY(picked, air) +
-                    (size.width <= 720 ? (size.height * 0.13) / (base(size) * zoom * tilt) : 0),
+                x: (l + r) / 2 - inset / scale,
+                y: (t + b) / 2 - roofY(picked, air) + lift / (scale * tilt),
                 zoom
             }
         }
@@ -409,16 +484,17 @@ export function CampusMap(props: MapProps) {
             stop()
             drag.current = null
         }
-    }, [mode, focusId, size, tilt])
+    }, [mode, focusId, size, tilt, mobileSelection, agenda])
     useEffect(() => {
-        if (!open) {
+        if (!open || props.covered) {
             stop()
             hover(null)
             drag.current = null
         }
         persist()
-    }, [open, mode, focusId, size, tilt])
+    }, [open, mode, focusId, size, tilt, mobileSelection, props.covered])
     function zoom(z: number, anchor: XY) {
+        fitOnResize.current.delete(mode)
         haltEdge()
         hover(null)
         goal.current = clamp(z, a.min, a.max)
@@ -428,8 +504,9 @@ export function CampusMap(props: MapProps) {
         function tick(time: number) {
             const c = live.current,
                 delta = goal.current - c.zoom
-            const end = reduced || Math.abs(delta) < 0.001
-            const next = end ? goal.current : c.zoom + delta * (1 - Math.exp(-Math.max(8, time - last) / 48))
+            const remaining = delta * Math.exp(-Math.max(8, time - last) / 48)
+            const end = reduced || Math.abs(remaining) < 0.001
+            const next = end ? goal.current : goal.current - remaining
             last = time
             commit(zoomAt(c, next, anchor, size, detail, tilt))
             if (!end) frame.current = requestAnimationFrame(tick)
@@ -444,7 +521,10 @@ export function CampusMap(props: MapProps) {
     function reset(panorama = false) {
         stop()
         let view = detail ? survey.focus : initial(false)
-        if (detail && panorama) {
+        if (mobile && (!detail || panorama)) {
+            fitOnResize.current.add(mode)
+            view = fitMobile()
+        } else if (detail && panorama) {
             const [left, top, width, height] = surveyBounds[site]
             const zoom = clamp(
                 Math.min((size.width - 130) / width, (size.height - 164) / (height * tilt)) / base(size),
@@ -454,7 +534,7 @@ export function CampusMap(props: MapProps) {
             view = { x: left + width / 2 + 38 / (zoom * base(size)), y: top + height / 2, zoom }
             select('')
             if (searchOpen) search(false)
-        }
+        } else fitOnResize.current.delete(mode)
         commit(bounds(view, size, detail, tilt))
         goal.current = live.current.zoom
         persist()
@@ -486,32 +566,63 @@ export function CampusMap(props: MapProps) {
         }
     }, [open, allow, mode, size, tilt, save])
     function start(e: PointerEvent<HTMLDivElement>) {
-        if (!allow || !open || drag.current || !(e.button === 0 || e.button === 1) || !e.isPrimary) return
+        if (!allow || !open || !(e.button === 0 || e.button === 1)) return
+        const start = { x: e.clientX, y: e.clientY }
+        const d = drag.current
+        if (d) {
+            if (!d.touch || d.second || e.pointerType !== 'touch' || e.pointerId === d.id) return
+            setPinchStart(live.current)
+            d.second = { id: e.pointerId, last: start }
+            d.moved = blocked.current = true
+            e.currentTarget.setPointerCapture(d.id)
+            e.currentTarget.setPointerCapture(e.pointerId)
+            return
+        }
+        if (!e.isPrimary) return
         if (e.button === 1) e.preventDefault()
         stop()
         hover(null)
+        setMore(false)
         blocked.current = false
-        const start = { x: e.clientX, y: e.clientY }
-        drag.current = { id: e.pointerId, start, last: start, moved: false }
+        drag.current = { id: e.pointerId, start, last: start, moved: false, touch: e.pointerType === 'touch' }
         ;((e.target as Element).closest('button') ?? e.currentTarget).setPointerCapture(e.pointerId)
     }
     function slide(e: PointerEvent<HTMLDivElement>) {
         const d = drag.current
         const pt = { x: e.clientX, y: e.clientY }
-        if (!d || d.id !== e.pointerId) return
-        if (!d.moved && Math.hypot(pt.x - d.start.x, pt.y - d.start.y) < 4) return
+        if (!d || (d.id !== e.pointerId && d.second?.id !== e.pointerId)) return
+        if (d.second) {
+            fitOnResize.current.delete(mode)
+            const from: [XY, XY] = [d.last, d.second.last]
+            if (d.id === e.pointerId) d.last = pt
+            else d.second.last = pt
+            commit(pinch(live.current, from, [d.last, d.second.last], size, detail, tilt))
+            goal.current = live.current.zoom
+            return
+        }
+        if (!d.moved && Math.hypot(pt.x - d.start.x, pt.y - d.start.y) < (d.touch ? 8 : 4)) return
         if (!d.moved && e.type === 'pointermove') e.currentTarget.setPointerCapture(e.pointerId)
+        fitOnResize.current.delete(mode)
         d.moved = true
         blocked.current = true
         commit(pan(live.current, { x: pt.x - d.last.x, y: pt.y - d.last.y }, size, detail, tilt))
         d.last = pt
     }
     function finish(e: PointerEvent<HTMLDivElement>) {
-        if (drag.current?.id !== e.pointerId) return
+        const d = drag.current
+        if (!d || (d.id !== e.pointerId && d.second?.id !== e.pointerId)) return
         if (e.type === 'lostpointercapture' && e.currentTarget.hasPointerCapture(e.pointerId)) return
         haltEdge()
         if (e.type === 'pointerup') slide(e)
-        drag.current = null
+        // Keep panning with the remaining finger without jumping or selecting a pin.
+        if (d.second) {
+            if (e.pointerId === d.id) {
+                d.id = d.second.id
+                d.last = d.second.last
+            }
+            d.second = undefined
+            setPinchStart(undefined)
+        } else drag.current = null
         persist()
     }
     const schedule = useMemo(() => indexMapAgenda(data.items, detail), [detail, data.items])
@@ -531,7 +642,9 @@ export function CampusMap(props: MapProps) {
             setObstacles([])
             return
         }
-        const selector = '.tn-top,.tn-dock,.tn-tools' + (size.width <= 720 ? ',.tn-place' : '')
+        const selector = mobile
+            ? '.tn-top,.tn-tabs,.tn-tools,.tn-place,.tn-map-strip,.tn-map-key,.tn-map-next'
+            : '.tn-top,.tn-dock,.tn-tools' + (size.width <= 720 ? ',.tn-place' : '')
         const blocks = Array.from(document.querySelectorAll<HTMLElement>(selector))
         const measure = () =>
             setObstacles(blocks.map((el) => el.getBoundingClientRect()).filter((b) => b.width && b.height))
@@ -539,43 +652,43 @@ export function CampusMap(props: MapProps) {
         blocks.forEach((el) => observer.observe(el))
         measure()
         return () => observer.disconnect()
-    }, [open, detail, labels, gates, size, schedule, selected, props.covered, props.showTools, searchOpen])
+    }, [
+        open,
+        detail,
+        labels,
+        gates,
+        size,
+        schedule,
+        selected,
+        props.covered,
+        props.showTools,
+        searchOpen,
+        more,
+        agenda
+    ])
     // Declutter in world space, moving an agenda only when its label is obstructed.
     const originX = x,
         originY = y
 
+    // Priority is independent of the camera. Rank each location once, not
+    // inside every comparison of every drag or zoom frame.
+    const ranked = useMemo(() => {
+        function rank(p: Place) {
+            if (p.name === target) return -3
+            if (layers.individual[p.name] === true) return -2.6
+            if (flags.agenda && schedule.has(p.name)) return -2.5
+            if (p.kind === '校车站') return -1.5
+            if (p.gate) return gates ? -1.4 : 8
+            return services.has(p.name) ? -2 : priority(p)
+        }
+        return pins.map((p) => ({ p, r: rank(p) })).sort((a, b) => a.r - b.r)
+    }, [pins, target, layers.individual, flags.agenda, schedule, gates])
     const names = useMemo(() => {
         const taken: { x: number; y: number; w: number; h: number }[] = []
-        const sorted: Place[] = pins.slice().sort((a, b) => rank(a) - rank(b))
-        function rank(p: Place) {
-            return p.name === target
-                ? -3
-                : layers.individual[p.name] === true
-                  ? -2.6
-                  : flags.agenda && schedule.has(p.name)
-                    ? -2.5
-                    : p.kind === '校车站'
-                      ? -1.5
-                      : p.gate
-                        ? gates
-                            ? -1.4
-                            : 8
-                        : [
-                                '理科图书馆',
-                                '文科图书馆',
-                                '江湾图书馆',
-                                '枫林康泉图书馆',
-                                '张江图书馆',
-                                ...halls
-                            ].includes(p.name)
-                          ? -2
-                          : priority(p)
-        }
         const result: MapPin[] = []
         // Do not place labels from buildings behind the high-rise on its facade.
         const tower = air && site === 'handan' ? footprint(byName.get('光华楼')!, true) : null
-        for (const p of sorted) {
-            const r = rank(p)
+        for (const { p, r } of ranked) {
             if (gates ? !p.gate : p.name !== selected && (!labelOn(p, layers) || (!labels && detail)))
                 continue
             if (
@@ -607,6 +720,7 @@ export function CampusMap(props: MapProps) {
             const room = (l: number, width: number, height: number, top = y) =>
                 !taken.some((b) => l < b.x + b.w && b.x < l + width && top < b.y + b.h && b.y < top + height)
             const west =
+                (mobile && !detail && p.id === 'zhangjiang') ||
                 p.name === '理科图书馆' ||
                 p.name === '枫林西8号楼西南校车站' ||
                 p.name === '江湾智华楼' ||
@@ -693,7 +807,7 @@ export function CampusMap(props: MapProps) {
         }
         return result
     }, [
-        pins,
+        ranked,
         detail,
         k,
         ky,
@@ -786,6 +900,7 @@ export function CampusMap(props: MapProps) {
         top: (p.y - a.y - roofY(p, air)) * ky + (p.offsetY ?? 0)
     })
     const visible = open && allow
+    const tools = visible && !props.covered && props.showTools && !(mobile && picked)
     return (
         <>
             <div
@@ -853,11 +968,13 @@ export function CampusMap(props: MapProps) {
                     style={{
                         width: a.w * k,
                         height: a.h * ky,
-                        transform: 'translate3d(' + (x + a.x * k) + 'px,' + (y + a.y * ky) + 'px,0)'
+                        transform: `translate3d(${translateX}px,${translateY}px,0) scale(${ratio})`
                     }}
                 >
                     {detail ? (
-                        <SurveyLayer site={site} k={k} tilt={tilt} x={x} y={y} air={air} size={size} />
+                        (!mobile || allow) && (
+                            <SurveyLayer site={site} k={k} tilt={tilt} x={x} y={y} air={air} size={size} />
+                        )
                     ) : (
                         <div
                             className="tn-terrain"
@@ -1030,8 +1147,31 @@ export function CampusMap(props: MapProps) {
                     {hint.p.kind.endsWith('道路') ? '查看沿路地标' : '查看地点'}　<em>拖动</em>平移地图
                 </div>
             )}
-            {visible && !props.covered && props.showTools && (
-                <div className="tn-tools">
+            {mobile && tools && (
+                <div className="tn-map-strip">
+                    <CampusTabs nav={nav} detail={detail} />
+                    <Key title="检索地点" icon="search" act={() => search(true)} />
+                </div>
+            )}
+            {agenda && tools && data.next && !more && (
+                <button
+                    className="tn-map-next"
+                    onClick={() => (upcoming ? nav.locate(upcoming.name, true) : nav.go('calendar'))}
+                >
+                    <time>{when(data.next)}</time>
+                    <b>{data.next.title}</b>
+                    <Icon name={upcoming ? 'map-pin' : 'calendar'} />
+                </button>
+            )}
+            {tools && (
+                <div
+                    className="tn-tools"
+                    data-more={more}
+                    onClick={(e) => {
+                        if (more && !(e.target as Element).closest('.tn-more, .tn-key, .tn-scale'))
+                            setMore(false)
+                    }}
+                >
                     <SiteStrip
                         nav={nav}
                         detail={detail}
@@ -1049,15 +1189,38 @@ export function CampusMap(props: MapProps) {
                         <Icon name="compass" />
                         {detail ? '四校区' : siteTitles[site] + '近景'}
                     </button>
-                    <Key title="检索地点" icon="search" act={() => search(!searchOpen)} active={searchOpen} />
+                    {mobile ? (
+                        <button
+                            className="tn-more"
+                            aria-label="地图工具"
+                            aria-expanded={more}
+                            onClick={() => setMore(!more)}
+                        >
+                            <Icon name="menu" />
+                            {more ? '收起' : '工具'}
+                        </button>
+                    ) : (
+                        <Key
+                            title="检索地点"
+                            icon="search"
+                            act={() => search(!searchOpen)}
+                            active={searchOpen}
+                        />
+                    )}
                     <Key
                         title="切换地名"
                         icon={labels ? 'eye' : 'eye-off'}
                         active={labels}
                         act={toggleLabels}
-                    />
-                    <Key title="放大地图" icon="plus" act={() => zoom(goal.current * 1.28, center)} />
-                    <Key title="缩小地图" icon="minimize" act={() => zoom(goal.current / 1.28, center)} />
+                    >
+                        {mobile && '地名'}
+                    </Key>
+                    <Key title="放大地图" icon="plus" act={() => zoom(goal.current * 1.28, center)}>
+                        {mobile && '放大'}
+                    </Key>
+                    <Key title="缩小地图" icon="minimize" act={() => zoom(goal.current / 1.28, center)}>
+                        {mobile && '缩小'}
+                    </Key>
                     <button
                         className="tn-scale"
                         title="地图复位"
@@ -1067,8 +1230,12 @@ export function CampusMap(props: MapProps) {
                         <Icon name="reset" />
                         {Math.round(camera.zoom * 100)}%
                     </button>
-                    <Key title="校区与楼宇" icon="map-pin" act={() => nav.go('area')} />
-                    <Key title="仪表盘组件" icon="panel" act={() => nav.go('desk')} />
+                    <Key title="校区与楼宇" icon="map-pin" act={() => nav.go('area')}>
+                        {mobile && '楼宇'}
+                    </Key>
+                    <Key title="仪表盘组件" icon="panel" act={() => nav.go('desk')}>
+                        {mobile && '组件'}
+                    </Key>
                     <small>© OSM · DataV</small>
                 </div>
             )}
@@ -1078,6 +1245,7 @@ export function CampusMap(props: MapProps) {
             {visible && props.showTools && searchOpen && <PlaceSearch nav={nav} search={search} />}
             {visible && props.showPlace && picked && !searchOpen && (
                 <Panel
+                    key={picked.name}
                     kind="tn-place"
                     title={picked.name}
                     label="地点详情"

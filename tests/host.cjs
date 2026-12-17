@@ -522,13 +522,14 @@ async function readyExtension(id, entry) {
     )
 }
 app.on('browser-window-created', (_e, w) => {
-    w.setOpacity(0)
+    // A transparent Ozone headless window paints once per second. Only
+    // conceal windows on backends which actually show them on the desktop.
+    if (app.commandLine.getSwitchValue('ozone-platform') !== 'headless') w.setOpacity(0)
     w.setSkipTaskbar(true)
 })
 app.once('browser-window-created', (_e, w) => {
     win = w
     w.setSkipTaskbar(true)
-    w.setOpacity(0)
     w.showInactive()
     w.webContents.setBackgroundThrottling(false)
     w.webContents.on('console-message', (d) => {
@@ -695,7 +696,7 @@ async function jiangwanChecks() {
         await wait(
             () =>
                 view(
-                    "[...document.querySelectorAll('.tn-survey img')].every(el=>el.complete&&el.naturalWidth>0)"
+                    "!document.querySelector('.tn-survey canvas:not([data-ready])') && [...document.querySelectorAll('.tn-survey img')].every(el=>el.complete&&el.naturalWidth>0)"
                 ),
             'survey tiles settled'
         )
@@ -1210,8 +1211,11 @@ async function campusMapChecks() {
             () =>
                 view(`(()=>{
         const n=document.querySelector('.tn-geography')
-        const images=[...n.querySelectorAll('.tn-survey img')]
-        return n.dataset.map==='${site}'&&n.dataset.projection==='${projection}'&&images.length>0&&images.every(i=>i.complete&&i.naturalWidth>0&&i.src.includes('${site}-${projection}'))
+        const images=[...n.querySelectorAll('.tn-survey img,.tn-survey canvas')]
+        if(n.querySelector('.tn-survey canvas:not([data-ready])')) return false
+        return n.dataset.map==='${site}'&&n.dataset.projection==='${projection}'&&images.length>0&&images.every(i=>
+            i instanceof HTMLCanvasElement ? i.width>0&&i.dataset.src.includes('${site}-${projection}') :
+            i.complete&&i.naturalWidth>0&&i.src.includes('${site}-${projection}'))
       })()`),
             'all visible tiles loaded ' + site + ' ' + projection,
             15000
@@ -1448,7 +1452,6 @@ async function testCamera() {
     )
 }
 async function run() {
-    win.setOpacity(0)
     win.showInactive()
     const tag = 'p' + require('node:crypto').randomBytes(4).toString('hex')
     const a = tag + '.one',
@@ -1733,10 +1736,11 @@ async function run() {
             after,
             'paper must never zoom map'
         )
-        assert.ok(
-            await view(
+        await wait(
+            () => view(
                 "document.querySelector('.route-notices .tn-content').scrollTop>0 || document.querySelector('.route-notices .tn-content').scrollHeight===document.querySelector('.route-notices .tn-content').clientHeight"
-            )
+            ),
+            'scrolling the notice body'
         )
         dbg.detach()
         await view("document.querySelector('.route-notices .tn-content').scrollTop=0")

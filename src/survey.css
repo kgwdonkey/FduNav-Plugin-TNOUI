@@ -10,7 +10,8 @@
     background: #172733;
     user-select: none;
 }
-.tn-survey img {
+.tn-survey img,
+.tn-survey canvas {
     display: block;
     margin: 0;
     padding: 0;

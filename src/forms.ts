@@ -1,3 +1,5 @@
+import { mobile } from './mobile'
+
 // FduNav's frame omits allow-forms. Preserve React handlers for the stock
 // login, settings, chat and calendar forms without submitting to any URL.
 const submitter = 'button[type=submit], button:not([type]), input[type=submit]'
@@ -43,6 +45,7 @@ export function bindForms() {
             if (
                 event.key !== 'Enter' ||
                 event.shiftKey ||
+                (mobile && matchMedia('(pointer: coarse)').matches) ||
                 event.isComposing ||
                 !(field instanceof HTMLTextAreaElement) ||
                 !field.form?.matches('.chat-composer')

@@ -1,3 +1,4 @@
+import { mobile } from './mobile'
 import { useEffect, useState } from 'react'
 import type { PluginClient } from './sdk'
 import { Brand } from './ui'
@@ -135,7 +136,7 @@ export function Launch({
                 <small>复旦大学校训</small>
             </div>
             <button type="button" aria-label="跳过开屏" onClick={() => leave(true)}>
-                跳过　<kbd>Esc</kbd>
+                跳过{!mobile && <kbd>Esc</kbd>}
             </button>
         </section>
     )

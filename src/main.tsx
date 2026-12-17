@@ -1,6 +1,7 @@
 import { Component, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { connectPlugin, type PluginClient } from './sdk'
+import type { PluginClient } from './sdk'
+import { connection } from './connection'
 import { installServices } from './services'
 import { bindForms } from './forms'
 import { PluginReadmes } from '@host/renderer/src/plugins/PluginReadme'
@@ -21,6 +22,7 @@ import './survey.css'
 import './shuttle.css'
 import './mapAgenda.css'
 import './layers.css'
+import { mobile } from './mobile'
 
 class Recovery extends Component<{ client: PluginClient; children: ReactNode }, { failed: boolean }> {
     state = { failed: false }
@@ -44,7 +46,8 @@ class Recovery extends Component<{ client: PluginClient; children: ReactNode }, 
     }
 }
 async function start() {
-    const client = await connectPlugin()
+    const client = await connection
+    if (mobile) document.documentElement.classList.add('tn-mobile')
     const services = installServices(client)
     bindForms()
     void services.accounts.getTheme().then((r) => {

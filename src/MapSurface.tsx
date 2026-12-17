@@ -1,8 +1,57 @@
+import { mobile } from './mobile'
 import { BusIcon } from './ShuttlePanel'
-import { useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import type { Size } from './camera'
 import { mapScale, maps, siteIds, siteTitles, type Site } from './atlas'
 import type { Nav } from './ui'
+
+// The mobile host serves local images with no-store. Browsers can still
+// retain their decoded pixels for many campus changes. Own the visible
+// bitmaps directly and release them when their layer leaves the map.
+function MapImage({ src, style, className }: { src: string; style?: CSSProperties; className?: string }) {
+    const ref = useRef<HTMLCanvasElement>(null)
+    const [fallback, setFallback] = useState(false)
+    useLayoutEffect(() => {
+        const renderer = ref.current?.getContext('bitmaprenderer')
+        return () => renderer?.transferFromImageBitmap(null)
+    }, [fallback])
+    useEffect(() => {
+        const node = ref.current
+        if (!node) return
+        const renderer = node.getContext('bitmaprenderer')
+        if (!renderer || typeof createImageBitmap !== 'function') {
+            setFallback(true)
+            return
+        }
+        // Preserve the old plate while crossing a resolution threshold.
+        delete node.dataset.ready
+        const controller = new AbortController()
+        const { signal } = controller
+        const draw = async () => {
+            const response = await fetch(src, { signal })
+            if (!response.ok) throw Error('Missing map image')
+            const image = await createImageBitmap(await response.blob())
+            try {
+                if (signal.aborted) return
+                node.width = image.width
+                node.height = image.height
+                renderer.transferFromImageBitmap(image)
+                node.dataset.ready = 'true'
+            } finally {
+                image.close()
+            }
+        }
+        void draw().catch(() => {
+            if (!signal.aborted) setFallback(true)
+        })
+        return () => controller.abort()
+    }, [src])
+    return fallback ? (
+        <img className={className} alt="" style={style} draggable={false} decoding="async" src={src} />
+    ) : (
+        <canvas className={className} ref={ref} style={style} data-src={src} />
+    )
+}
 
 // Decode just the detail tiles intersecting the viewport, with bleed on each
 // edge and a continuous low-resolution plate while a neighbouring tile loads.
@@ -25,29 +74,29 @@ export function SurveyLayer({
 }) {
     const stem = './atlas/' + site + '-' + (air ? 'air' : 'plan')
     const tiles = []
-    if (k * window.devicePixelRatio > 0.82) {
+    const density = k * window.devicePixelRatio
+    // The normal plate already has one source pixel per map unit. Only
+    // decode 2x tiles when the display actually needs more resolution.
+    const detailed = density > 1.2
+    const preview = detailed || density <= 0.4
+    const marginX = mobile ? 40 : 110
+    // On mobile the opaque header and tab bar already cover the vertical edges.
+    const marginY = mobile ? 0 : 110
+    if (detailed) {
         for (let i = 0; i < 4; i++)
             for (let j = 0; j < 4; j++) {
                 const left = x + (i * 768 - 750) * k,
                     top = y + (j * 704 - 710) * k * tilt
                 if (
-                    left > size.width + 110 ||
-                    left + 768 * k < -110 ||
-                    top > size.height + 110 ||
-                    top + 704 * k * tilt < -110
+                    left > size.width + marginX ||
+                    left + 768 * k < -marginX ||
+                    top > size.height + marginY ||
+                    top + 704 * k * tilt < -marginY
                 )
                     continue
                 const src = stem + '-' + i + j + '.webp'
-                tiles.push(
-                    <img
-                        key={src}
-                        src={src}
-                        alt=""
-                        draggable={false}
-                        decoding="async"
-                        style={{ left: 768 * i - 0.5, top: 704 * j - 0.5, width: 769, height: 705 }}
-                    />
-                )
+                const style = { left: 768 * i - 0.5, top: 704 * j - 0.5, width: 769, height: 705 }
+                tiles.push(<MapImage key={src} src={src} style={style} />)
             }
     }
     return (
@@ -56,7 +105,7 @@ export function SurveyLayer({
             style={{ width: 3072, height: 2816, transform: 'scale(' + k + ',' + k * tilt + ')' }}
             aria-hidden
         >
-            <img key={stem} src={stem + '.webp'} alt="" className="tn-plate" draggable={false} />
+            <MapImage key={stem} src={stem + (preview ? '-preview.webp' : '.webp')} className="tn-plate" />
             {tiles}
         </div>
     )
@@ -97,6 +146,25 @@ export function MapLinks({ id }: { id: Site }) {
         </div>
     )
 }
+export function CampusTabs({ nav, detail }: { nav: Nav; detail: boolean }) {
+    return (
+        <div className="tn-sites-row" role="group" aria-label="校区近景">
+            {siteIds.map((id) => (
+                <button
+                    key={id}
+                    data-site={id}
+                    title={siteTitles[id] + '校区 · ' + maps[id].places.length + ' 处地点'}
+                    aria-label={'进入' + siteTitles[id] + '校区'}
+                    aria-pressed={detail && id === nav.site}
+                    onClick={() => nav.enter(id)}
+                >
+                    {siteTitles[id]}
+                </button>
+            ))}
+        </div>
+    )
+}
+
 export function SiteStrip({
     nav,
     detail,
@@ -145,20 +213,7 @@ export function SiteStrip({
                 </svg>
                 图层
             </button>
-            <div className="tn-sites-row" role="group" aria-label="校区近景">
-                {siteIds.map((id) => (
-                    <button
-                        key={id}
-                        data-site={id}
-                        title={siteTitles[id] + '校区 · ' + maps[id].places.length + ' 处地点'}
-                        aria-label={'进入' + siteTitles[id] + '校区'}
-                        aria-pressed={detail && id === nav.site}
-                        onClick={() => nav.enter(id)}
-                    >
-                        {siteTitles[id]}
-                    </button>
-                ))}
-            </div>
+            {!mobile && <CampusTabs nav={nav} detail={detail} />}
             {detail && (
                 <button
                     className="tn-air-switch"

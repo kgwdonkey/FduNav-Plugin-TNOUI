@@ -73,7 +73,7 @@ test('invalid plugin storage does not become a route', () => {
 })
 
 import { locations, allPlaces, findPlaces } from '../src/model.ts'
-import { base, bounds, zoomAt, pan, initial, valid, wheelPixels, atlas } from '../src/camera.ts'
+import { base, bounds, fitMobileMap, zoomAt, pan, pinch, initial, valid, wheelPixels, atlas } from '../src/camera.ts'
 
 test('every indexed place is within the rendered atlas and can be found by name', () => {
     assert.ok(locations.length >= 290)
@@ -130,6 +130,56 @@ test('default drag follows two axes at multiple aspect ratios; reversal at a bou
             )
         }
 })
+test('mobile panoramas fit the map between the toolbars without changing desktop zoom limits', () => {
+    assert.equal(atlas(true).min, 0.3)
+    assert.equal(atlas(false).min, 0.86)
+    for (const [width, height] of [[320, 568], [390, 844], [430, 932], [568, 320], [844, 390], [768, 1024]]) {
+        const size = { width, height, mobile: true }
+        const sideways = width > height
+        for (const [local, box, tilt] of [
+            [false, [697, 141, 481, 552], 1],
+            [true, [-220, -108, 1799, 1677], 1],
+            [true, [-267, -274, 1668, 1380], 0.8]
+        ]) {
+            const c = fitMobileMap(box, size, local, tilt, true)
+            const k = c.zoom * base(size)
+            const [x, y, w, h] = box
+            const left = width / 2 + (x - c.x) * k
+            const top = height / 2 + (y - c.y) * k * tilt
+            assert.ok(left >= (sideways ? 94 : 16))
+            assert.ok(left + w * k <= width - (sideways ? 94 : 16))
+            assert.ok(top >= (sideways ? 55 : 158))
+            assert.ok(top + h * k * tilt <= height - (sideways ? 55 : 125))
+        }
+    }
+})
+
+test('pinch anchors a moving midpoint across portrait, landscape and tilted maps', () => {
+    for (const [width, height] of [[390, 844], [844, 390], [768, 1024]]) {
+        const size = { width, height }
+        for (const [local, tilt] of [[true, 1], [true, 0.78], [false, 1]]) {
+            const c = initial(local)
+            const pair = (dx, dy, gap) => [-1, 1].map((side) => ({
+                x: width / 2 + dx + side * gap,
+                y: height / 2 + dy
+            }))
+            const from = pair(30, 28, 40), to = pair(12, -19, 80)
+            const next = pinch(c, from, to, size, local, tilt)
+            assert.equal(next.zoom, c.zoom * 2)
+            const scale = c.zoom * base(size)
+            assert.ok(Math.abs((next.x - c.x) * scale - (30 - 12 / 2)) < 1e-7)
+            assert.ok(Math.abs((next.y - c.y) * scale * tilt - (28 + 19 / 2)) < 1e-7)
+            const back = pinch(next, to, from, size, local, tilt)
+            assert.ok(Math.hypot(back.x - c.x, back.y - c.y) < 1e-7)
+            assert.equal(back.zoom, c.zoom)
+            const together = pair(0, 0, 0)
+            assert.equal(pinch(c, together, to, size, local, tilt).zoom, atlas(local).max)
+            assert.equal(pinch(c, to, together, size, local, tilt).zoom, atlas(local).min)
+            assert.ok(valid(pinch(c, together, together, size, local, tilt)))
+        }
+    }
+})
+
 test('zoom anchor does not drift and wheel unit normalization preserves small deltas', () => {
     const restored = { x: 912, y: 427, zoom: 1.34 }
     assert.deepEqual(bounds(restored, { width: 0, height: 0 }, true), restored)
