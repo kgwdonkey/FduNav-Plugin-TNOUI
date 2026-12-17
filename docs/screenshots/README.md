@@ -1,4 +1,14 @@
-# 新秩序 · 复旦校园 1.7.0 实机截图
+# 新秩序 · 复旦校园截图
+
+## 移动端 1.8.0
+
+下图来自 FduNav-Mobile 运行时和 Chromium 触屏模拟，使用虚构的课程和账号。校车班次取自随包时刻表。
+
+| 课程定位与地图 | 校车站详情 |
+| --- | --- |
+| ![移动端地图、校区切换和下节课入口](mobile-map.png) | ![移动端江湾校车站和下一班车](mobile-shuttle.png) |
+
+## 桌面端 1.7.0
 
 以下画面均由本机原生 FduNav 桌面宿主加载安装包后截取。使用独立的临时用户目录、虚构账号与示例课程。截图中的在馆人数、通知和待办仅用于演示，校车采用内置的公开时刻表。拍摄流程不访问日用账号，不请求校园卡余额或个人数据。
 
@@ -28,4 +38,4 @@
 
 ## 在本机复现
 
-在已构建的 FduNav 宿主和当前源码目录准备好后，运行 `npm run package`。设置 `FDU_JIANGWAN_QA=yes` 和 `FDU_TEST_LABEL=jiangwan-demo`，再运行 `npm run test:electron`。检查 `artifacts/jiangwan-demo` 下的 `demo-*.png`，逐张确认后再选用。仓库只收录上述截图，不上传整个测试目录、账号页面或运行日志。
+在已构建的 FduNav 宿主和当前源码目录准备好后，运行 `npm run package`。设置 `FDU_JIANGWAN_QA=yes` 和 `FDU_TEST_LABEL=jiangwan-demo`，再运行 `npm run test:electron`。检查 `artifacts/jiangwan-demo` 下的 `demo-*.png`，逐张确认后再选用。移动端请用 `FDU_MOBILE_CAPTURE=1 npm run test:mobile`。只选用示例截图，避免上传整个测试目录、真实账号页面或运行日志。

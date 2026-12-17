@@ -1,0 +1,641 @@
+/* FduNav-Mobile pads the WebView for the safe area and resizes it for the
+   keyboard. Keep everything in the iframe's coordinate system, including slots. */
+html.tn-mobile {
+    -webkit-text-size-adjust: 100%;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+}
+.tn-mobile .tn-app {
+    --hud: 50px;
+    --tabs: 0px;
+    --panel-height: calc(100dvh - var(--hud) - var(--tabs));
+}
+.tn-mobile .tn-app:has(.tn-tabs) {
+    --tabs: 58px;
+}
+.tn-mobile .tn-launch > button {
+    min-width: 74px;
+    min-height: 44px;
+    font-size: 15px;
+}
+.tn-mobile .tn-app :is(input:not([type='checkbox'], [type='radio']), textarea, select) {
+    font-size: 16px;
+}
+.tn-mobile .tn-app button:active:not(:disabled) {
+    filter: brightness(1.35);
+}
+.tn-app .tn-mobile-top,
+.tn-tabs {
+    display: flex;
+    align-items: center;
+    color: var(--aqua);
+    background: linear-gradient(100deg, #132d33, #0b1b20 48%, #091519);
+    border-bottom: 1px solid #44716f;
+    box-shadow: 0 2px 10px #030a0c88;
+    pointer-events: auto;
+    padding: 0 6px;
+}
+.tn-mobile-top .tn-identity,
+.tn-mobile-top .tn-mobile-date {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 100%;
+    padding: 0 8px;
+    font: 16px/1.1 var(--ph);
+    text-align: left;
+    color: var(--aqua);
+}
+.tn-mobile-top .tn-identity .tn-brand {
+    width: 31px;
+    height: 31px;
+}
+.tn-mobile-top small {
+    display: block;
+    color: #b8cecb;
+    letter-spacing: 0.09em;
+    font: 11px/1.5 var(--font-family-sans);
+}
+.tn-mobile-top .tn-mobile-date {
+    display: block;
+    font-size: 14px;
+    text-align: center;
+    color: var(--gold);
+    border-left: 1px solid #385458;
+    height: 68%;
+    margin-left: 6px;
+}
+.tn-mobile-actions {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+}
+.tn-app .tn-mobile-actions :is(.tn-key, .icon-button) {
+    width: clamp(40px, 11.5vw, 46px);
+    height: 44px;
+    border: 0;
+    box-shadow: none;
+    background: transparent;
+}
+.tn-app .tn-mobile-actions .icon {
+    width: 21px;
+    height: 21px;
+    filter: none;
+}
+.tn-app .tn-mobile-actions button[aria-pressed='true'] {
+    color: var(--gold);
+    box-shadow: inset 0 -2px;
+}
+.tn-mobile .summary-queue-panel {
+    position: fixed;
+    inset: 50px 4px auto auto;
+    width: min(396px, calc(100vw - 8px));
+    max-height: calc(100dvh - 54px);
+    overflow: auto;
+}
+.tn-tabs {
+    height: var(--tabs);
+    position: absolute;
+    inset: auto 0 0;
+    z-index: 20;
+    padding: 0;
+    border: 0;
+    border-top: 1px solid #477779;
+    box-shadow: 0 -2px 10px #03080b80;
+}
+.tn-tabs button {
+    flex: 1;
+    height: 100%;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    color: #afc5c2;
+    font: 500 12px/1.3 var(--font-family-sans);
+    letter-spacing: 0.08em;
+}
+.tn-tabs button[aria-current] {
+    background: linear-gradient(#21615d80, #10262a60);
+    box-shadow: inset 0 3px var(--aqua);
+    color: #8af3de;
+}
+.tn-app .tn-tabs button svg {
+    width: 23px;
+    height: 23px;
+}
+.tn-tabs sup {
+    position: absolute;
+    left: calc(50% + 6px);
+    top: 3px;
+    background: #ffab91;
+    color: #301511;
+    font: 11px/16px var(--ph);
+    min-width: 16px;
+    padding: 0 3px;
+    border-radius: 8px;
+}
+
+/* Pages fill the work area. Only the place sheet shares space with the map. */
+.tn-mobile .tn-app .tn-floating.tn-panel {
+    inset: var(--hud) 0 var(--tabs);
+    width: 100%;
+    height: var(--panel-height);
+    max-height: var(--panel-height);
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    animation: none;
+}
+.tn-mobile .tn-app .tn-floating .tn-heading {
+    height: 48px;
+    min-height: 48px;
+    padding: 2px 6px 2px 12px;
+    gap: 7px;
+    cursor: default;
+}
+.tn-mobile .tn-app .tn-floating .tn-heading strong {
+    font-size: 16px;
+}
+.tn-mobile .tn-app .tn-floating .tn-heading > button {
+    min-height: 40px;
+    min-width: 44px;
+    font-size: 14px;
+    padding: 0 7px;
+}
+.tn-mobile .tn-app .tn-floating .tn-heading > button.tn-dismiss {
+    border: none;
+    box-shadow: none;
+    background: transparent;
+}
+.tn-mobile .tn-app .tn-floating .tn-heading > button.tn-dismiss .icon {
+    width: 21px;
+    height: 21px;
+}
+.tn-mobile .tn-app .tn-floating .tn-heading > button.tn-fit {
+    width: auto;
+    min-width: 51px;
+}
+.tn-mobile .tn-app .tn-side .tn-heading .tn-layout {
+    height: 42px;
+    padding-inline: 6px;
+}
+.tn-mobile .tn-app .tn-floating.tn-place[data-full='false'] {
+    top: auto;
+    height: min(43dvh, 430px);
+    box-shadow: 0 -4px 16px #02090e99;
+    border-top: 2px solid var(--aqua);
+}
+.tn-mobile .tn-app .tn-floating.tn-place .tn-place-body {
+    width: auto;
+    align-self: stretch;
+    margin: 0;
+    padding: 12px;
+    border: 0;
+}
+.tn-mobile .tn-app .tn-place .tn-switches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.tn-mobile .tn-app .tn-place .tn-switches button {
+    flex: 1 0 auto;
+}
+@media (min-width: 760px), (min-width: 568px) and (max-height: 500px) {
+    .tn-mobile .tn-app .tn-floating.tn-place[data-full='false'] {
+        width: min(44vw, 420px);
+        height: var(--panel-height);
+        border-top: none;
+        border-right: 1px solid var(--edge);
+    }
+}
+
+/* Fixed campus strip, expandable controls, and an unobstructed map in between. */
+.tn-map-strip {
+    display: flex;
+    gap: 4px;
+    position: absolute;
+    inset: calc(var(--hud) + 8px) 8px auto;
+    max-width: 480px;
+    margin: auto;
+    z-index: 4;
+}
+.tn-map-strip .tn-sites-row {
+    display: flex;
+    flex: 1;
+    gap: 1px;
+    box-shadow: 0 2px 8px #040b12a6;
+}
+.tn-map-strip button {
+    flex: 1;
+    height: 44px;
+    background: #08181bf2;
+    border: 1px solid #486f71;
+    border-radius: 1px;
+    color: #c3dfd8;
+    font-weight: 600;
+    padding: 0;
+}
+.tn-map-strip button[aria-pressed='true'] {
+    background: #173d3f;
+    box-shadow: inset 0 -3px var(--aqua);
+    color: var(--gold);
+}
+.tn-app .tn-map-strip .tn-key {
+    width: 48px;
+    height: 44px;
+    color: var(--gold);
+}
+.tn-mobile .tn-app .tn-tools {
+    inset: auto 8px calc(var(--tabs) + 9px);
+    max-width: 480px;
+    margin: auto;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3px;
+    border: 1px solid #4c7473;
+    padding: 3px;
+    background: #08151bf5;
+    max-height: calc(var(--panel-height) - 70px);
+    overflow: auto;
+}
+.tn-mobile .tn-app .tn-tools .tn-sites {
+    display: contents;
+}
+.tn-mobile .tn-app .tn-tools :is(button, .tn-sites button) {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    justify-content: center;
+    grid-column: auto;
+    width: 100%;
+    min-width: 0;
+    height: 44px;
+    font: 500 14px/1.15 var(--font-family-sans);
+    padding: 0;
+}
+.tn-mobile .tn-app .tn-tools .tn-more {
+    border: 1px solid var(--edge);
+    background: #113437;
+    color: var(--aqua);
+}
+.tn-mobile .tn-app .tn-tools .tn-map-toggle {
+    order: -1;
+}
+.tn-mobile .tn-tools .tn-sites :is(.tn-fit-campus, .tn-gate-tool) {
+    order: 1;
+}
+.tn-mobile .tn-app .tn-tools:has(.tn-air-switch) .tn-map-toggle,
+.tn-mobile .tn-app .tn-tools > :is(.tn-key, .tn-scale, small) {
+    order: 2;
+}
+.tn-mobile .tn-app .tn-tools[data-more='false'] :is(.tn-fit-campus, .tn-gate-tool, .tn-key, .tn-scale, small),
+.tn-mobile .tn-app .tn-tools[data-more='false']:has(.tn-air-switch) .tn-map-toggle {
+    display: none;
+}
+.tn-mobile .tn-app .tn-tools small {
+    display: block;
+    font-size: 11px;
+    align-self: center;
+    text-align: center;
+}
+.tn-mobile .tn-app .tn-map-key {
+    display: flex;
+    bottom: calc(var(--tabs) + 69px);
+    gap: 7px;
+    padding: 4px 8px;
+}
+.tn-mobile .tn-map-key span:not(.tn-map-scale),
+.tn-mobile .tn-app:has(.tn-tools[data-more='true']) .tn-map-key {
+    display: none;
+}
+.tn-mobile .tn-map-key svg {
+    height: 23px;
+    width: 17px;
+}
+.tn-mobile .tn-app .tn-geography[inert] {
+    visibility: hidden;
+}
+.tn-mobile .tn-app .tn-geography .tn-pin {
+    touch-action: none;
+    -webkit-touch-callout: none;
+}
+
+/* Keep results reachable when the keyboard leaves only a few rows. */
+.tn-mobile .tn-app .tn-lookup > input {
+    min-height: 44px;
+    margin: 8px;
+}
+.tn-mobile .tn-app .tn-lookup .tn-site-tabs {
+    padding: 0 8px 6px;
+}
+.tn-mobile .tn-app .tn-lookup .tn-filters {
+    display: flex;
+    flex: none;
+    gap: 5px;
+    padding: 0 8px 8px;
+    overflow-x: auto;
+    overscroll-behavior: contain;
+}
+.tn-mobile .tn-app .tn-lookup .tn-filters button {
+    flex: none;
+    padding: 0 12px;
+    font-size: 14px;
+}
+.tn-mobile .tn-app .tn-lookup :is(.tn-filters, .tn-site-tabs) button {
+    min-height: 38px;
+}
+.tn-mobile .tn-app .tn-lookup .tn-results button {
+    min-height: 46px;
+    padding: 9px;
+}
+.tn-mobile .tn-results b {
+    font-size: 15px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.tn-mobile .tn-app .tn-filter-head,
+.tn-mobile .tn-app .tn-filter-foot {
+    padding: 6px 8px;
+    gap: 5px;
+}
+.tn-mobile .tn-app .tn-filter-head:has(input) {
+    grid-template-columns: 1fr auto;
+}
+.tn-mobile .tn-filter-head :is(.tn-filter-tabs, .tn-presets) {
+    grid-column: 1/-1;
+}
+.tn-mobile .tn-app .tn-filter-head input {
+    min-width: 0;
+    height: 40px;
+}
+.tn-mobile .tn-app .tn-filter-window :is(.tn-filter-head, .tn-filter-list, .tn-filter-foot) button {
+    min-height: 40px;
+    padding: 4px;
+}
+.tn-mobile .tn-app .tn-floating .tn-heading > button:not(.tn-fit):not(.tn-dismiss) {
+    min-height: 40px;
+    font-size: 14px;
+    padding-inline: 7px;
+}
+.tn-mobile
+    .tn-app
+    .tn-floating
+    :is(
+        .tn-action,
+        .tn-group > summary,
+        .tn-bus-list summary,
+        .tn-switches button,
+        .tn-shuttle button,
+        .tn-site-tabs button,
+        .tn-building-info button,
+        .tn-atlas-links button,
+        .tn-road-near button,
+        .tn-weekbar button,
+        .tn-treebar button,
+        .tn-daypicker button,
+        .settings-tab,
+        .primary-button,
+        .secondary-button
+    ) {
+    min-height: 40px;
+}
+.tn-mobile .tn-app .tn-floating :is(.tn-weekbar .tn-key, .tn-treezoom button) {
+    min-width: 40px;
+}
+.tn-mobile .tn-app .tn-floating :is(.tn-group > summary, .tn-action) {
+    height: auto;
+    font-size: 14px;
+}
+.tn-mobile .tn-app .tn-floating .tn-treebar {
+    flex-wrap: wrap;
+}
+.tn-mobile .tn-floating .tn-heading {
+    touch-action: none;
+}
+.tn-mobile .tn-app .tn-place .tn-heading .tn-bar-space {
+    border: 0;
+    height: 4px;
+    background: #719491;
+    border-radius: 2px;
+    flex: 0 1 42px;
+    margin-inline: auto;
+}
+.tn-mobile .tn-app .tn-tools .tn-more[aria-expanded='true'] {
+    color: var(--gold);
+}
+.tn-mobile .tn-app .tn-tools[data-more='true'] small {
+    grid-column: span 3;
+}
+.tn-mobile .tn-app .tn-tools[data-more='true']:not(:has(.tn-air-switch)) small {
+    grid-column: span 2;
+}
+.tn-mobile .tn-map-next {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    position: absolute;
+    inset: calc(var(--hud) + 58px) 8px auto;
+    margin-inline: auto;
+    max-width: 480px;
+    min-height: 44px;
+    padding: 8px 10px;
+    z-index: 4;
+    color: var(--aqua);
+    background: #08181bee;
+    border: 1px solid #486f71;
+    text-align: left;
+}
+.tn-mobile .tn-map-next b {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tn-mobile .tn-map-next time {
+    font-family: var(--ph);
+    color: var(--gold);
+}
+.tn-mobile .tn-export {
+    width: min(560px, 90vw);
+    background: #0b1b20;
+    color: #b8e8df;
+    border: 1px solid #486f71;
+    overflow-wrap: anywhere;
+}
+.tn-mobile .tn-export textarea {
+    display: block;
+    margin-block: 10px;
+    width: 100%;
+    height: 50dvh;
+    font-size: 16px;
+    user-select: text;
+    -webkit-user-select: text;
+}
+.tn-mobile .tn-export button {
+    height: 44px;
+    margin-right: 10px;
+}
+@media (max-height: 540px) {
+    .tn-mobile .tn-app {
+        --hud: 44px;
+    }
+    .tn-mobile .tn-app:has(.tn-tabs) {
+        --tabs: 44px;
+    }
+    .tn-mobile .tn-tabs button {
+        flex-direction: row;
+        gap: 5px;
+    }
+    .tn-mobile .tn-tabs sup {
+        left: auto;
+        right: 2px;
+    }
+    .tn-mobile .tn-map-next {
+        display: none;
+    }
+    .tn-mobile .tn-app .tn-lookup > input {
+        min-height: 40px;
+        margin: 5px 8px;
+    }
+    .tn-mobile .tn-app .tn-floating .tn-heading {
+        min-height: 42px;
+        height: 42px;
+        padding-block: 0;
+    }
+    .tn-mobile .tn-app .tn-filter-foot small {
+        display: none;
+    }
+    .tn-mobile .tn-app .tn-filter-foot {
+        justify-content: end;
+        padding-block: 2px;
+    }
+}
+@media (max-height: 420px) {
+    .tn-mobile .tn-app:has(.tn-floating:not(.tn-place)) {
+        --hud: 0px;
+    }
+    .tn-mobile .tn-app:has(.tn-floating:not(.tn-place)) .tn-mobile-top {
+        display: none;
+    }
+}
+@media (max-height: 350px) {
+    .tn-mobile .tn-app:has(.tn-floating) {
+        --tabs: 0px;
+    }
+    .tn-mobile .tn-app:has(.tn-floating) .tn-tabs {
+        display: none;
+    }
+    .tn-mobile .tn-app .tn-filter-window {
+        overflow: auto;
+    }
+    .tn-mobile .tn-app .tn-filter-window .tn-filter-list {
+        min-height: 100px;
+    }
+}
+@media (max-height: 280px) {
+    .tn-mobile .tn-app .tn-lookup {
+        overflow: auto;
+    }
+    .tn-mobile .tn-app .tn-lookup .tn-results {
+        min-height: 96px;
+    }
+}
+
+/* Leave room for all four pins on the city overview, even in landscape. */
+.tn-mobile .tn-geography[data-map='city'] {
+    background-color: #0a171e;
+    background-image:
+        linear-gradient(#33586040 1px, transparent 1px),
+        linear-gradient(90deg, #33586040 1px, transparent 1px);
+    background-size: 24px 24px;
+}
+.tn-mobile .tn-app .tn-world.city .tn-pin b {
+    padding: 4px;
+    background: #08181bdb;
+}
+.tn-mobile .tn-app .tn-world.city .tn-pin::after {
+    content: '';
+    position: absolute;
+    inset: -9px -3px;
+}
+.tn-mobile .tn-app .tn-tools .tn-map-toggle {
+    white-space: nowrap;
+}
+.tn-mobile .tn-app .plugins-main {
+    grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 370px) {
+    .tn-mobile .tn-app .tn-tools .tn-map-toggle .icon,
+    .tn-mobile-top:has(.summary-queue-anchor) .tn-brand {
+        display: none;
+    }
+}
+@media (min-width: 568px) and (max-height: 500px) {
+    .tn-mobile .tn-map-strip {
+        inset: calc(var(--hud) + 6px) auto calc(var(--tabs) + 6px) 8px;
+        width: 72px;
+        max-height: 240px;
+        flex-direction: column;
+    }
+    .tn-mobile .tn-map-strip .tn-sites-row {
+        flex-direction: column;
+        flex: 4;
+        min-height: 0;
+    }
+    .tn-mobile .tn-app .tn-map-strip button {
+        flex: 1;
+        min-height: 0;
+        width: 100%;
+        height: auto;
+    }
+    .tn-mobile .tn-app .tn-tools {
+        max-height: calc(var(--panel-height) - 12px);
+    }
+    .tn-mobile .tn-app .tn-tools[data-more='false'] {
+        inset: var(--hud) 8px var(--tabs) auto;
+        width: 86px;
+        height: fit-content;
+        grid-template-columns: 1fr;
+    }
+    .tn-mobile .tn-app .tn-map-key {
+        left: 88px;
+        bottom: calc(var(--tabs) + 8px);
+    }
+}
+
+/* Mobile notices have a persistent return bar and a separate scroll area. */
+.tn-mobile .tn-content .notices-page.notice-detail {
+    --head: 14px;
+    --foot: 18px;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    padding: var(--head) 7% var(--foot);
+}
+.tn-mobile .tn-content .notice-detail-bar {
+    flex: none;
+    padding: 0;
+    background: none;
+}
+.tn-mobile .tn-content .notice-detail-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 0 2px;
+    overscroll-behavior: contain;
+}
+.tn-mobile .tn-app .tn-content .notice-detail :is(.tn-paper-settings, .notice-detail-bar) button {
+    min-height: 38px;
+    font-size: 13px;
+    padding-inline: 5px;
+}
+.tn-mobile .tn-content .notice-detail .tn-paper-settings {
+    right: 7%;
+}

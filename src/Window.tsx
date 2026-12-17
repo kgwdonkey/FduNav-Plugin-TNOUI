@@ -1,3 +1,4 @@
+import { mobile } from './mobile'
 import { createContext, useContext, useRef, useLayoutEffect, type ReactNode } from 'react'
 import { Icon } from './ui'
 import { workArea, panelSize, panelAnchor, placePanel, type Anchor, type PanelSize } from './floating'
@@ -31,9 +32,13 @@ export function Panel({
     role?: 'search'
 }) {
     const { full, change, positions } = useContext(Windows)!
+    const sheet = mobile && id === 'place'
+    const swipe = useRef<{ id: number; x: number; y: number } | null>(null)
     const panel = useRef<HTMLElement>(null)
     const handle = useRef<HTMLDivElement>(null)
     useLayoutEffect(() => {
+        // In the WebView, CSS owns the available height including keyboard resizes.
+        if (mobile) return
         const node = panel.current!,
             bar = handle.current!
         const root = node.closest<HTMLElement>('.tn-app')!
@@ -149,7 +154,7 @@ export function Panel({
             window.removeEventListener('resize', reset)
         }
     }, [id, size, full, change, positions])
-    const action = full ? '还原小窗' : '最大化面板'
+    const action = sheet ? (full ? '收起地点详情' : '展开地点详情') : full ? '还原小窗' : '最大化面板'
     return (
         <section
             className={'tn-panel tn-floating ' + kind}
@@ -163,24 +168,45 @@ export function Panel({
             <div
                 className="tn-heading"
                 ref={handle}
-                title={full ? '双击标题栏还原' : '拖动标题栏移动，双击最大化'}
+                title={mobile ? undefined : full ? '双击标题栏还原' : '拖动标题栏移动，双击最大化'}
+                onPointerDown={(e) => {
+                    if (!sheet || !e.isPrimary || (e.target as Element).closest('button')) return
+                    swipe.current = { id: e.pointerId, x: e.clientX, y: e.clientY }
+                    e.currentTarget.setPointerCapture(e.pointerId)
+                }}
+                onPointerCancel={() => {
+                    swipe.current = null
+                }}
+                onPointerUp={(e) => {
+                    const start = swipe.current
+                    if (!start || start.id !== e.pointerId) return
+                    swipe.current = null
+                    const dy = e.clientY - start.y
+                    if (Math.abs(dy) < Math.max(36, Math.abs(e.clientX - start.x))) return
+                    if (dy > 0 && !full) close?.()
+                    else change(dy < 0)
+                }}
             >
-                <span className="tn-grabber" aria-hidden="true">
-                    <Icon name="grip" />
-                </span>
+                {!mobile && (
+                    <span className="tn-grabber" aria-hidden="true">
+                        <Icon name="grip" />
+                    </span>
+                )}
                 <strong title={title}>{title}</strong>
                 {extra}
                 <span className="tn-bar-space" />
-                <button
-                    type="button"
-                    className="tn-fit"
-                    onClick={() => change(!full)}
-                    title={action}
-                    aria-label={action}
-                    aria-pressed={full}
-                >
-                    <Icon name={full ? 'restore' : 'maximize'} />
-                </button>
+                {(!mobile || sheet) && (
+                    <button
+                        type="button"
+                        className="tn-fit"
+                        onClick={() => change(!full)}
+                        title={action}
+                        aria-label={action}
+                        aria-pressed={full}
+                    >
+                        {sheet ? full ? '收起' : '展开' : <Icon name={full ? 'restore' : 'maximize'} />}
+                    </button>
+                )}
                 {close && (
                     <button
                         type="button"

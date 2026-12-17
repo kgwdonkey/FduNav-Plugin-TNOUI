@@ -1,3 +1,4 @@
+import { mobile } from './mobile'
 import { useEffect, useRef } from 'react'
 import { PluginPanel } from '@host/renderer/src/plugins/PluginPanel'
 import type { PluginManagerTab } from '@host/shared/plugins'
@@ -32,7 +33,13 @@ export function Manager({
             }}
         >
             <div className="tn-manager-help">
-                桌面组件由原生管理器启动。返回本界面时，在原生「插件」页按 <kbd>Esc</kbd>。
+                {mobile ? (
+                    '组件由原生管理器启动。轻触「返回整窗界面」回到主题。'
+                ) : (
+                    <>
+                        桌面组件由原生管理器启动。返回本界面时，在原生「插件」页按 <kbd>Esc</kbd>。
+                    </>
+                )}
             </div>
             <PluginPanel initialTab={tab} managerSequence={sequence} />
         </div>

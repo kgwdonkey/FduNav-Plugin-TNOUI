@@ -1,0 +1,311 @@
+"""Run the packaged app in a temporary FduNav-Mobile runtime and a touch browser."""
+from contextlib import contextmanager
+from datetime import date, timedelta
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+import tempfile
+import time
+import uuid
+from zipfile import ZipFile
+
+from playwright.sync_api import expect, sync_playwright
+
+root = Path(__file__).resolve().parents[1]
+mobile = Path(os.environ.get("FDUNAV_MOBILE_ROOT", root.parent / "FduNav-Mobile")).resolve()
+
+
+@contextmanager
+def runtime():
+    bundle = mobile / "modules/fdunav/assets/runtime.cjs"
+    if not bundle.is_file():
+        raise RuntimeError("请先在 FduNav-Mobile 中运行 npm run build")
+    with tempfile.TemporaryDirectory(prefix="tnoui-") as folder:
+        home = Path(folder)
+        directory = str(uuid.uuid4())
+        dest = home / "plugins/packages" / directory
+        with ZipFile(root / "package.zip") as archive:
+            archive.extractall(dest)
+        manifest = json.loads((dest / "plugin.json").read_text(encoding="utf8"))
+        assert manifest == json.loads((root / "plugin.json").read_text(encoding="utf8"))
+        installed = dict(directory=directory, manifest=manifest, enabled=True)
+        (home / "plugins/catalog.json").write_text(
+            json.dumps(dict(application=manifest["id"], installed=[installed])), encoding="utf8"
+        )
+        ready = home / "ready"
+        config = home / "config.json"
+        config.write_text(json.dumps(dict(
+            home=folder, ready=str(ready), key=secrets.token_hex(32), platform="android",
+            width=390, height=844, version="1.0.0"
+        )), encoding="utf8")
+        server = subprocess.Popen(["node", str(bundle), str(config)], cwd=mobile)
+        try:
+            for _ in range(200):
+                if ready.is_file() or server.poll() is not None:
+                    break
+                time.sleep(0.1)
+            if not ready.is_file():
+                raise RuntimeError("移动端运行时启动失败")
+            yield json.loads(ready.read_text(encoding="utf8"))
+        finally:
+            server.terminate()
+            try:
+                server.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                server.kill()
+                server.wait()
+
+
+def check(page, info):
+    # Keep the real iframe handshake, SDK, plugin storage, settings and native
+    # renderer. Only account and school data are fixtures. No actual sign-in.
+    errors = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    page.set_default_timeout(7000)
+    page.clock.set_fixed_time("2026-09-23T07:30:00Z")
+    today = date(2026, 9, 23)
+    sunday = (today - timedelta(days=today.isoweekday() % 7)).isoformat()
+    table = dict(
+        kind="undergraduate", startDate=sunday, semesterId="spring",
+        semesters=[dict(id="spring", name="春季", startDate=sunday)],
+        courses=[dict(id="math", name="数学分析", room="H6301", teachers=["示例教师"],
+                      weeks=[1], weekday=3, startUnit=1, endUnit=2)],
+        updatedAt=today.isoformat()
+    )
+    account = dict(username=None, status="signed-out", lastLogin=None, message="")
+    notice = dict(title="关于本学期教学安排和课程调整的通知", url="https://example.invalid/demo",
+                  sourceName="教务处", sourceId="test", published=today.isoformat(), read=False)
+    content = notice["title"] + "\n一、教学安排\n" + "请同学们查看课表，提前确认上课时间和地点。\n" * 16
+    mocks = {
+        "account:state": account,
+        "account:login": account,
+        "account:logout": account,
+        "preferences:get-messages": dict(identity="student", gender="other", department="数学科学学院",
+                                         educationLevel="undergraduate", grade=2025, major="数学", campus="邯郸校区"),
+        "calendar:list": [], "todos:list": [],
+        "notices:list": dict(items=[notice], sources=[], updatedAt=None),
+        "notices:mark-read": None,
+        "notices:summary-queue": [dict(**notice, id="one", status="queued")],
+        "notices:detail": dict(content=content, imageCount=0, attachments=[], requiresLogin=False,
+                                body=[dict(type="element", tag="pre", children=[dict(type="text", text=content)])]),
+        "timetable:cached": table, "timetable:get": table,
+    }
+
+    def invoke(route):
+        channel = route.request.post_data_json["channel"]
+        if channel == "account:login":
+            account.update(username="demo", status="signed-in")
+        elif channel == "account:logout":
+            account.update(username=None, status="signed-out")
+        if channel in mocks:
+            route.fulfill(json=dict(result=dict(ok=True, data=mocks[channel]), bases={}))
+        else:
+            route.continue_()
+
+    origin = info["origin"]
+    page.route(origin + "/invoke", invoke)
+    page.goto(origin + "/#" + info["renderer"], wait_until="domcontentloaded")
+    app = page.frame_locator("iframe").first
+    find = app.locator
+
+    def capture(name):
+        if os.environ.get("FDU_MOBILE_CAPTURE"):
+            find(".tn-app").evaluate('''async el => {
+                const animations = el.getAnimations({subtree: true})
+                await Promise.allSettled(animations.filter(a => a.effect.getTiming().iterations === 1).map(a => a.finished))
+                await document.fonts.ready
+            }''')
+            page.screenshot(path=root / f"artifacts/mobile/{name}.png", scale="css")
+
+    def tap(selector):
+        find(selector).first.tap()
+
+    def tab(name):
+        tap(f'.tn-tabs [data-route="{name}"]')
+        expect(find(f'.tn-tabs [data-route="{name}"]')).to_have_attribute("aria-current", "page")
+
+    def size(w, h):
+        page.set_viewport_size(dict(width=w, height=h))
+        expect(find("html")).to_have_css("width", f"{w}px")
+        page.wait_for_timeout(120)  # let the viewport and ResizeObserver settle
+        assert find("html").evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+        assert find(".tn-app").evaluate("e => e.clientHeight <= innerHeight")
+
+    expect(find(".tn-mobile .tn-app")).to_be_attached()
+    if find(".tn-launch").count():
+        tap('[aria-label="跳过开屏"]')
+    expect(find(".tn-launch")).to_have_count(0)
+    expect(find(".tn-tabs")).to_have_count(0)
+    expect(find(".tn-fit")).to_have_count(0)
+    find("#account-username").fill("demo")
+    size(320, 310)
+    find("#account-password").fill("local-fixture")
+    tap(".account-form button[type=submit]")
+    expect(find(".tn-tabs")).to_be_attached()
+    size(390, 844)
+    tab("campus")
+    expect(find(".tn-map-next")).to_contain_text("数学分析")
+    capture("map")
+    tap(".tn-map-next")
+    expect(find(".tn-place")).to_be_visible()
+    tap(".tn-dismiss")
+    print("PASS mobile package, SDK handshake, login form, timetable and classroom focus")
+
+    cdp = page.context.new_cdp_session(page)
+
+    def touch(kind, *points):
+        cdp.send("Input.dispatchTouchEvent", dict(
+            type="touch" + kind,
+            touchPoints=[dict(x=x, y=y, id=i + 1) for i, (x, y) in enumerate(points)]
+        ))
+        page.wait_for_timeout(60)
+
+    world = find(".tn-geography")
+    tap(".tn-map-strip .tn-sites-row button:nth-child(2)")
+    expect(world).to_have_attribute("data-map", "jiangwan")
+    tap(".tn-air-switch")
+    expect(world).to_have_attribute("data-projection", "air")
+    before = float(world.get_attribute("data-zoom"))
+    touch("Start", (155, 360), (235, 360))
+    touch("Move", (115, 360), (275, 360))
+    touch("End")
+    assert abs(float(world.get_attribute("data-zoom")) - before * 2) < 0.01
+    center = world.get_attribute("data-center")
+    touch("Start", (140, 431))
+    touch("Move", (120, 361))
+    touch("Cancel")
+    assert center != world.get_attribute("data-center")
+    expect(find(".tn-place")).to_have_count(0)
+    tap(".tn-more")
+    tap(".tn-scale")
+    tap(".tn-more")
+    tap(".tn-bus-tool")
+    expect(find(".tn-shuttle")).to_be_visible()
+    capture("shuttle")
+    for direction, state in [(-1, "true"), (1, "false"), (1, None)]:
+        box = find(".tn-place .tn-heading").bounding_box()
+        y = box["y"] + 20
+        touch("Start", (50, y))
+        touch("Move", (48, y + direction * 68))
+        touch("End")
+        if state:
+            expect(find(".tn-place")).to_have_attribute("data-full", state)
+        else:
+            expect(find(".tn-place")).to_have_count(0)
+    tap(".tn-more")
+    tap(".tn-map-toggle")
+    for w, h in [(320, 568), (568, 320), (390, 844), (844, 390)]:
+        size(w, h)
+        expect(find(".tn-world.city .tn-pin")).to_have_count(4)
+        for pin in find(".tn-world.city .tn-pin").all():
+            expect(pin).to_be_in_viewport(ratio=0.999)
+            assert pin.evaluate("""el => {
+                const r = el.getBoundingClientRect()
+                return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+            }"""), pin.get_attribute("aria-label")
+        expect(find(".tn-map-strip .tn-key")).to_be_in_viewport(ratio=0.999)
+        capture(f"city-{w}")
+    tap(".tn-map-strip button")
+    print("PASS campus switch, tilt, pinch, pan, cancel, shuttle and sheet gestures")
+
+    tap('[aria-label="检索地点"]')
+    find(".tn-lookup input").fill("光华楼")
+    size(320, 300)
+    expect(find(".tn-results button").first).to_be_in_viewport(ratio=0.95)
+    tap(".tn-results button")
+    size(320, 568)
+    expect(find(".tn-place .tn-heading")).to_contain_text("光华楼")
+    sheet = find(".tn-place")
+    assert sheet.bounding_box()["y"] > 230
+    size(844, 390)
+    assert sheet.bounding_box()["width"] < 422
+    tap(".tn-dismiss")
+    tap(".tn-layer-tool")
+    tap(".tn-filter-tabs button:last-child")
+    find(".tn-filter-head input").fill("光华楼")
+    size(360, 320)
+    label = find(".tn-filter-place").first
+    expect(label).to_be_in_viewport(ratio=0.95)
+    checked = label.get_attribute("aria-checked")
+    label.tap()
+    expect(label).not_to_have_attribute("aria-checked", checked)
+    tap(".tn-dismiss")
+    print("PASS search results with keyboard, rotation, place sheet and map layers")
+
+    for w, h in [(320, 568), (390, 844), (430, 932), (844, 390), (768, 1024)]:
+        size(w, h)
+        for name in ["dashboard", "week", "notices", "apps", "campus"]:
+            tab(name)
+            if name == "campus":
+                expect(find(".tn-tools")).to_be_in_viewport(ratio=0.99)
+            else:
+                expect(find(".tn-dismiss")).to_be_in_viewport(ratio=0.99)
+                assert find(".tn-floating").evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+    size(320, 568)
+    tap(".summary-queue-anchor button")
+    expect(find(".summary-queue-panel")).to_be_in_viewport(ratio=0.99)
+    tap(".summary-queue-backdrop")
+    tab("notices")
+    tap(".notice-open")
+    expect(find(".notice-body")).to_be_visible()
+    capture("notice")
+    reader = find(".notice-detail-scroll")
+    assert reader.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    assert reader.evaluate("el => el.scrollHeight > el.clientHeight")
+    swipe_start = reader.bounding_box()
+    y = swipe_start["y"] + swipe_start["height"] - 22
+    touch("Start", (150, y))
+    touch("Move", (150, y - 90))
+    touch("End")
+    assert reader.evaluate("el => el.scrollTop > 0")
+    tap(".notice-detail-bar button")
+    expect(find(".notice-open")).to_be_visible()
+    print("PASS summary queue and scrollable notice reading")
+    for title in ["日报", "聊天", "邮箱", "日历", "待办", "本周计划", "仪表盘组件", "校区与楼宇", "校园卡"]:
+        tab("apps")
+        app.get_by_text(title, exact=True).and_(find(".tn-launchers button span")).first.tap()
+        expect(find(".route-apps")).to_have_count(0)
+        expect(find(".tn-work .tn-content")).to_be_visible()
+        if title == "仪表盘组件":
+            first_widget = find(".dashboard-grid > section").first
+            expect(first_widget).to_have_attribute("aria-label", "今日安排")
+            tap('[aria-label="编辑小组件"]')
+            tap('[aria-label="下移今日安排"]')
+            tap('[aria-label="完成编辑"]')
+            expect(first_widget).to_have_attribute("aria-label", "待办事项")
+            # Check persisted plugin storage, not just React's in-memory order.
+            page.wait_for_timeout(400)
+            # Reload the plugin frame only. Keep the host's event queue connected.
+            with page.expect_event("framenavigated", predicate=lambda frame: frame.parent_frame is not None):
+                find("html").evaluate("() => location.reload()")
+            expect(first_widget).to_have_attribute("aria-label", "待办事项")
+            print("PASS mobile dashboard order survives reload")
+    tap('.tn-mobile-actions [aria-label="设置"]')
+    expect(find("#launch-at-login, #close-action")).to_have_count(0)
+    for name in ["daily", "notifications", "messages", "sources", "llm", "research", "mail", "plugins", "about", "account"]:
+        tap("#tab-" + name)
+        expect(find("#tno-setting")).to_have_attribute("aria-labelledby", "tab-" + name)
+    tap(".tn-host-manager")
+    page.get_by_text("返回整窗界面", exact=True).tap()
+    expect(find("#tab-account")).to_be_visible()
+    tap("#tab-account")
+    tap(".account-actions button:last-child")
+    expect(find("#account-username")).to_be_visible()
+    expect(find(".tn-tabs, .tn-map-next, .tn-place")).to_have_count(0)
+    expect(find(".tn-recovery")).to_have_count(0)
+    assert not errors, errors
+    print("PASS five screen sizes, navigation, app directory, settings, host manager and logout")
+
+
+if __name__ == "__main__":
+    with runtime() as info, sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM") or shutil.which("chromium"))
+        try:
+            page = browser.new_page(viewport=dict(width=390, height=844), has_touch=True,
+                                    is_mobile=True, device_scale_factor=2, locale="zh-CN", timezone_id="UTC")
+            check(page, info)
+        finally:
+            browser.close()

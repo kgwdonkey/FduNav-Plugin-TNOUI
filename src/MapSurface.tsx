@@ -1,3 +1,4 @@
+import { mobile } from './mobile'
 import { BusIcon } from './ShuttlePanel'
 import { useState } from 'react'
 import type { Size } from './camera'
@@ -97,6 +98,25 @@ export function MapLinks({ id }: { id: Site }) {
         </div>
     )
 }
+export function CampusTabs({ nav, detail }: { nav: Nav; detail: boolean }) {
+    return (
+        <div className="tn-sites-row" role="group" aria-label="校区近景">
+            {siteIds.map((id) => (
+                <button
+                    key={id}
+                    data-site={id}
+                    title={siteTitles[id] + '校区 · ' + maps[id].places.length + ' 处地点'}
+                    aria-label={'进入' + siteTitles[id] + '校区'}
+                    aria-pressed={detail && id === nav.site}
+                    onClick={() => nav.enter(id)}
+                >
+                    {siteTitles[id]}
+                </button>
+            ))}
+        </div>
+    )
+}
+
 export function SiteStrip({
     nav,
     detail,
@@ -145,20 +165,7 @@ export function SiteStrip({
                 </svg>
                 图层
             </button>
-            <div className="tn-sites-row" role="group" aria-label="校区近景">
-                {siteIds.map((id) => (
-                    <button
-                        key={id}
-                        data-site={id}
-                        title={siteTitles[id] + '校区 · ' + maps[id].places.length + ' 处地点'}
-                        aria-label={'进入' + siteTitles[id] + '校区'}
-                        aria-pressed={detail && id === nav.site}
-                        onClick={() => nav.enter(id)}
-                    >
-                        {siteTitles[id]}
-                    </button>
-                ))}
-            </div>
+            {!mobile && <CampusTabs nav={nav} detail={detail} />}
             {detail && (
                 <button
                     className="tn-air-switch"

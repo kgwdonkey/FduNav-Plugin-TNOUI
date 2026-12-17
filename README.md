@@ -1,6 +1,6 @@
 # 新秩序 · 复旦校园
 
-为 [FduNav Desktop](https://github.com/CPJiNan/FduNav-Desktop) 制作的 TNO 风格整窗主题。把课表、通知、待办、校园地图和功能插件放在同一张校园工作台上。地图与美术资源随插件安装，无需运行游戏。
+为 [FduNav Desktop](https://github.com/CPJiNan/FduNav-Desktop) 和 [FduNav Mobile](https://github.com/CPJiNan/FduNav-Mobile) 制作的 TNO 风格整窗主题。把课表、通知、待办、校园地图和功能插件放在同一张校园工作台上。地图与美术资源随插件安装，无需运行游戏。
 
 [下载已发布的标准版](https://github.com/kgwdonkey/FduNav-Plugin-TNOUI/releases/latest/download/package.zip) · [版本记录与校验值](https://github.com/kgwdonkey/FduNav-Plugin-TNOUI/releases) · [反馈问题](https://github.com/kgwdonkey/FduNav-Plugin-TNOUI/issues)
 
@@ -10,6 +10,8 @@
 
 ## 安装与更新
 
+**1.8.0 支持移动端。** 电脑和手机使用同一个 `package.zip`。安装包按宿主加载对应的界面，地图和开屏素材共用一份。由 1.7.0 升级无需新增权限。上方发布链接可能仍是旧版，请核对插件管理页的版本。
+
 **1.6.0 新增校车班表更新。** 因为新增总务处公开站点 `https://www.xyfw.fudan.edu.cn`，从 1.5.0 升级时，宿主可能停用插件并取消整窗选择。请核对权限后重新启用并选择主题。食堂查询从 1.4.1 起已并入标准版。历史下载名 `package-dining-opt-in.zip` 指向与 `package.zip` 完全相同的文件。
 
 1. 从上方下载 `package.zip`，保持 ZIP 原样。下载链接指向最新发布版，主分支可能包含尚未发布的更新。GitHub 自动生成的源码压缩包仅用于开发。
@@ -17,11 +19,19 @@
 3. 查看权限并启用，选择「使用整窗界面」。插件 ID 保持为 `local.fdunav.tnoui`。
 4. 要退出主题，可在插件管理中点「恢复默认界面」。主题加载失败时可使用宿主安全模式。
 
-截图来自本机运行的 FduNav 桌面窗口。测试在独立临时配置下进行，课程、通知、待办和在馆人数使用模拟数据，校车读取随包时刻表。
+桌面截图来自本机运行的 FduNav 桌面窗口。测试在独立临时配置下进行，课程、通知、待办和在馆人数使用模拟数据，校车读取随包时刻表。
+
+## 手机上使用
+
+- 登录并完成消息偏好设置后，底部可切换「首页」「地图」「课表」「通知」「应用」。首次进入默认打开地图。轻触左上角进入校园总览，轻触日期打开日历。右上角有刷新、插件管理和设置。
+- 在地图上单指拖动、双指缩放。点校区名切换近景，点放大镜搜楼名、教室或校车。搜索分类可以横向滑动。地图的下一项日程能定位到教学楼，缺少地点时打开日历。
+- 点地名可查看地点和班车。上滑详情标题栏或点「展开」阅读完整内容，下滑可收起，再次下滑关闭。横屏和平板把详情放在地图左侧。点「工具」可查看四校区总图、校区全景、校门和地名开关。
+- 从「应用」进入日报、聊天、邮箱、待办、校园卡和扩展页面。聊天框的软键盘回车可换行，点发送按钮提交。设置分类可左右滑动。手机仪表盘的组件顺序保存在插件存储中。
+- 用面板右上角的关闭按钮或底部「地图」返回地图。在原生插件管理器中点「返回整窗界面」回到主题。当前移动端宿主未向插件转发 Android 系统返回键。第三方扩展页面由提供方负责触屏布局。
 
 ## 地图图层
 
-选右侧「图层」或按 L 打开可拖动、可放大的面板，改动会立即反映到地图。再次点击或按 Esc 关闭。
+手机点地图工具栏的「图层」，桌面点右侧「图层」或按 L。改动会立即反映到地图。点关闭按钮或在桌面按 Esc 返回。
 
 - 「分类显示」提供 28 个开关。学生宿舍与教职工住宅分开，校门、校车站、校内路名、周边路名、道路俗称、建设项目、今日安排和服务读数可独立控制。道路描线开关控制高亮线网，底图上的实际路面保留。
 - 「单独地名」支持分校区检索和逐项显隐。地点卡上的「隐藏标签」也可以直接隐藏当前地名。单项设置优先，重新切换对应分类会清除该分类的单项设置。
@@ -30,7 +40,7 @@
 
 ![分类筛选与地图预览](https://raw.githubusercontent.com/kgwdonkey/FduNav-Plugin-TNOUI/main/docs/screenshots/layers.png)
 
-## 操作
+## 桌面操作
 
 - 从 1.6.1 起，教学楼标签按时间列出当天各节课。点开楼名或时间可看课程全名、起止时间和教室。当天已结束的课程保留在图上，同一节课的多个教室按楼归组。
 
@@ -92,7 +102,7 @@ API 1 只允许插件控制自己的桌面组件。需要打开其他插件的�
 
 ## 许可与致谢
 
-本项目为独立制作的主题。源代码采用 [AGPL-3.0](LICENSE)，包含对 CPJiNan/FduNav-Desktop、JackeryTU/FduNav-Plugin-BlueArchive、CPJiNan/FduNav-Plugin-RhineLabUI 和 FduNav-Plugin-Wallpaper 的代码复用与修改。依赖声明见 THIRD_PARTY.md。Aldrich 字体来自 google/fonts，授权见 OFL.txt。
+本项目为独立制作的主题。源代码采用 [AGPL-3.0](LICENSE)，包含对 CPJiNan/FduNav-Desktop、CPJiNan/FduNav-Mobile、JackeryTU/FduNav-Plugin-BlueArchive、CPJiNan/FduNav-Plugin-RhineLabUI 和 FduNav-Plugin-Wallpaper 的代码复用与修改。两套界面的依赖声明分别见 THIRD_PARTY.md 和 THIRD_PARTY_MOBILE.md。Aldrich 字体来自 google/fonts，授权见 OFL.txt。
 
 部分图标、按钮与纸张纹理来自 The New Order 模组，版权归原作者。第三方美术资源不随代码一并按 AGPL 授权。校区徽章和图标中包含生成的插画。
 
@@ -102,12 +112,15 @@ API 1 只允许插件控制自己的桌面组件。需要打开其他插件的�
 
 ## 开发
 
-需要 Git、Node.js 24、npm 和 Python 3。以下命令将宿主和主题放在同一父目录中，并固定本版使用的[宿主源码版本](https://github.com/CPJiNan/FduNav-Desktop/commit/bdd393d70eeb1a3f21d75f864b67ae60725be88b)。插件默认使用相邻宿主的依赖。设置 `FDUNAV_ROOT` 可让类型检查、构建及测试共用指定的宿主源码和 SDK。打包前安装该目录的依赖。运行时按能力识别设置插槽，旧版保留内置设置。内置界面随主题发布，需要重新构建才能取得上游界面修复。
+需要 Git、Node.js 24.13 或更高的 24.x、npm 和 Python 3。将两个宿主和主题放在同一个父目录中，按下列版本安装依赖。可通过 `FDUNAV_ROOT` 和 `FDUNAV_MOBILE_ROOT` 分别指定桌面和移动端宿主目录。打包会分别检查两套宿主源码和 SDK，再将两套界面放入同一个 ZIP。更新上游界面后请重新构建主题。
 
 ```sh
 git clone https://github.com/CPJiNan/FduNav-Desktop.git
 git -C FduNav-Desktop checkout --detach bdd393d70eeb1a3f21d75f864b67ae60725be88b
 npm --prefix FduNav-Desktop ci
+git clone https://github.com/CPJiNan/FduNav-Mobile.git
+git -C FduNav-Mobile checkout --detach ff8e4789e6fb87572396ba9b793b5bba43d977aa
+npm --prefix FduNav-Mobile install --include=dev --no-package-lock
 # 将配套的 FduNav-Plugin-TNOUI 源码放在同级目录
 cd FduNav-Plugin-TNOUI
 npm test
@@ -116,6 +129,16 @@ python scripts/dining.py
 ```
 
 `npm run package` 对统一版本进行类型检查和构建。最后一步只为历史下载链接复制同一安装包。要执行隔离窗口测试，先为同一份宿主源码运行 `npm run build`，再在本项目运行 `npm run test:electron`。测试旧宿主时，`FDU_TEST_HOST` 可指定其构建目录，`FDU_EXPECT_SETTINGS=no` 用于验证无设置插槽时的内置面板。
+
+移动端回归测试需要已构建的移动宿主和 Python Playwright。可用系统的 `chromium`，也可以通过 `CHROMIUM` 指定浏览器可执行文件。未安装浏览器时先运行 `python -m playwright install chromium`。
+
+```sh
+npm --prefix ../FduNav-Mobile run build
+python -m pip install playwright
+npm run test:mobile
+```
+
+测试在临时目录解压本地构建的 `package.zip`，启动移动端 Node 运行时，用 Chromium 的触摸事件驱动真实宿主页和插件。测试使用模拟账号、课表及通知，不提交真实登录。设置 `FDU_MOBILE_CAPTURE=1` 可保存示例截图到 `artifacts/mobile`。原生文件选择、分享、系统返回、软键盘及设备安全区仍需在 Android 和 iOS 真机验收。
 
 日常构建直接使用仓库中的四校区底图，不依赖原始地理数据。重绘流程及各校区的配准资料见[邯郸校区重建说明](docs/handan.md#重建)。设置环境变量 `FDU_MAP_AGENDA_QA=yes` 后运行 `npm run test:electron`，可单独验证地图上的多节课、跨校区定位和窄窗展示。
 

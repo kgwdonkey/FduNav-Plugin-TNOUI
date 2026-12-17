@@ -1,3 +1,4 @@
+import { mobile } from './mobile'
 import type { CSSProperties } from 'react'
 import type { Page } from './ui'
 import type { NavLink } from './Topbar'
@@ -75,6 +76,12 @@ export function Directory({
         action: () => layout(id),
         locked: !user
     }))
+    if (mobile) {
+        local.push(
+            { id: 'card', label: '校园卡', action: () => choose('card'), locked: !user },
+            { id: 'area', label: '校区与楼宇', action: () => choose('area'), locked: !user }
+        )
+    }
     local.push(
         { id: 'tree', label: '本周计划', action: () => choose('tree'), locked: !user },
         { id: 'desk', label: '仪表盘组件', action: () => choose('desk'), locked: !user },

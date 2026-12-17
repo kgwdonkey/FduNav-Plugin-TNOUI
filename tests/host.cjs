@@ -522,13 +522,14 @@ async function readyExtension(id, entry) {
     )
 }
 app.on('browser-window-created', (_e, w) => {
-    w.setOpacity(0)
+    // A transparent Ozone headless window paints once per second. Only
+    // conceal windows on backends which actually show them on the desktop.
+    if (app.commandLine.getSwitchValue('ozone-platform') !== 'headless') w.setOpacity(0)
     w.setSkipTaskbar(true)
 })
 app.once('browser-window-created', (_e, w) => {
     win = w
     w.setSkipTaskbar(true)
-    w.setOpacity(0)
     w.showInactive()
     w.webContents.setBackgroundThrottling(false)
     w.webContents.on('console-message', (d) => {
@@ -1448,7 +1449,6 @@ async function testCamera() {
     )
 }
 async function run() {
-    win.setOpacity(0)
     win.showInactive()
     const tag = 'p' + require('node:crypto').randomBytes(4).toString('hex')
     const a = tag + '.one',
@@ -1733,10 +1733,11 @@ async function run() {
             after,
             'paper must never zoom map'
         )
-        assert.ok(
-            await view(
+        await wait(
+            () => view(
                 "document.querySelector('.route-notices .tn-content').scrollTop>0 || document.querySelector('.route-notices .tn-content').scrollHeight===document.querySelector('.route-notices .tn-content').clientHeight"
-            )
+            ),
+            'scrolling the notice body'
         )
         dbg.detach()
         await view("document.querySelector('.route-notices .tn-content').scrollTop=0")

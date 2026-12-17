@@ -1,3 +1,5 @@
+import { mobile } from './mobile'
+import { MobileBar } from './MobileBar'
 import { useMapLayers } from './MapLayers'
 import { Launch, firstLaunch } from './Launch'
 import { CardSession, CampusCardWidget } from './Card'
@@ -148,7 +150,7 @@ export function App({ client, services: api }: { client: PluginClient; services:
     const [trip, setTrip] = useState<Nav['trip']>()
     const [selected, select] = useState(saved.selected)
     const [focusId, focusMap] = useState(0)
-    const [hidden, hide] = useState(saved.hidden)
+    const [hidden, hide] = useState(saved.hidden || (mobile && !saved.owner))
     const [labels, setLabels] = useState(saved.labels)
     const [searchOpen, setSearch] = useState(false)
     const [cameras, setCameras] = useState<Cameras>(saved.cameras)
@@ -283,11 +285,13 @@ export function App({ client, services: api }: { client: PluginClient; services:
             waiting = false
         }
         body.addEventListener('wheel', cancel, { passive: true })
+        body.addEventListener('touchstart', cancel, { passive: true })
         const timer = setTimeout(cancel, 3000)
         return () => {
             watch.disconnect()
             clearTimeout(timer)
             body.removeEventListener('wheel', cancel)
+            body.removeEventListener('touchstart', cancel)
         }
     }, [hasAccess, layout, withSidebar])
     useEffect(() => {
@@ -350,7 +354,7 @@ export function App({ client, services: api }: { client: PluginClient; services:
     function dismiss() {
         if (leaving.current) return
         const panel = document.querySelector<HTMLElement>('.tn-floating')
-        if (!panel || slot || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        if (mobile || !panel || slot || matchMedia('(prefers-reduced-motion: reduce)').matches) {
             clearWindow()
             return
         }
@@ -700,9 +704,13 @@ export function App({ client, services: api }: { client: PluginClient; services:
         // Allow wheel and pan on any uncovered part of the map. The panels
         // themselves retain their scrolling, and embedded pages keep their slots.
         open: hasAccess && !boot,
-        covered: roomy,
-        showTools: home || route === 'profile',
+        covered: roomy || (mobile && (!home || withSidebar || searchOpen || layerOpen)),
+        showTools: mobile ? home && !withSidebar : home || route === 'profile',
         showPlace: home
+    }
+    function openManager() {
+        if (settings && setting === 'plugins' && !need) dismiss()
+        else openSettings('plugins')
     }
     const returnHome = () => go('dashboard')
     const active = activePlugin ? route : settings ? 'settings' : route
@@ -822,24 +830,34 @@ export function App({ client, services: api }: { client: PluginClient; services:
                         inert={boot}
                     >
                         <CampusMap {...mapProps} />
-                        {!slot && <HintLayer />}
-                        <Topbar
-                            nav={nav}
-                            client={client}
-                            data={data}
-                            slot={slot}
-                            user={user}
-                            managerActive={settings && setting === 'plugins'}
-                            sidebarOpen={!!withSidebar}
-                            openManager={() => {
-                                if (settings && setting === 'plugins' && !need) dismiss()
-                                else openSettings('plugins')
-                            }}
-                            problem={report}
-                            route={active}
-                            links={links}
-                        />
-                        {hasAccess && home && !selected && !searchOpen && !layerOpen && !roomy && (
+                        {!slot && !mobile && <HintLayer />}
+                        {mobile ? (
+                            <MobileBar
+                                nav={nav}
+                                data={data}
+                                route={active}
+                                slot={slot}
+                                sidebarOpen={withSidebar}
+                                user={user}
+                                map={clearWindow}
+                                openManager={openManager}
+                            />
+                        ) : (
+                            <Topbar
+                                nav={nav}
+                                client={client}
+                                data={data}
+                                slot={slot}
+                                user={user}
+                                managerActive={settings && setting === 'plugins'}
+                                sidebarOpen={!!withSidebar}
+                                openManager={openManager}
+                                problem={report}
+                                route={active}
+                                links={links}
+                            />
+                        )}
+                        {!mobile && hasAccess && home && !selected && !searchOpen && !layerOpen && !roomy && (
                             <FieldControls data={data} nav={nav} wide={!hidden && !searchOpen} />
                         )}
                         {withSidebar && (
@@ -877,7 +895,7 @@ export function App({ client, services: api }: { client: PluginClient; services:
                                 )}
                             </Panel>
                         )}
-                        {home && user && hidden && !searchOpen && !layerOpen && !selected && (
+                        {!mobile && home && user && hidden && !searchOpen && !layerOpen && !selected && (
                             <button className="tn-reveal" onClick={returnHome}>
                                 ▶　{layoutItems[layout]}
                             </button>
