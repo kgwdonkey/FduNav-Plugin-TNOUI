@@ -42,6 +42,8 @@ import {
     bounds,
     fitMobileMap,
     initial,
+    needsPlacement,
+    panBuffer,
     pan,
     pinch,
     zoomAt,
@@ -252,6 +254,9 @@ export function CampusMap(props: MapProps) {
     const ref = useRef<HTMLDivElement>(null)
     const [size, resize] = useState({ width: innerWidth, height: innerHeight, mobile })
     const [camera, setCamera] = useState(() => bounds(cameras[mode], size, detail, tilt))
+    // A release commits the exact camera without choosing a new set of labels.
+    const [placement, setPlacement] = useState(camera)
+    const scaleBar = useRef<HTMLElement>(null)
     const touchFrame = useRef(0)
     const [under, setUnder] = useState<Place>()
     const [hint, hover] = useState<{ p: Place; pos: XY } | null>(null)
@@ -397,10 +402,11 @@ export function CampusMap(props: MapProps) {
         }
     }, [open, allow, searchOpen, mode, size, tilt, props.showTools])
     function flushTouch() {
-        if (!touchFrame.current) return
-        cancelAnimationFrame(touchFrame.current)
-        touchFrame.current = 0
-        setCamera(live.current)
+        if (touchFrame.current) {
+            cancelAnimationFrame(touchFrame.current)
+            projectTouch()
+        }
+        if (live.current !== camera) setCamera(live.current)
     }
     function stop() {
         flushTouch()
@@ -411,17 +417,39 @@ export function CampusMap(props: MapProps) {
     }
     function commit(c: Camera) {
         live.current = c
+        setPlacement(c)
         setCamera(c)
     }
-    // Both pointers can move in one display frame. Project the latest pair once
-    // and flush the last sample before handing off to the remaining finger.
+    // Between layout passes, move only the map bounds and the image layers.
+    // Labels and outlines are anchored in percentages of the same bounds.
+    function projectTouch() {
+        touchFrame.current = 0
+        const c = live.current
+        const node = ref.current
+        if (!mobile || !node || needsPlacement(placement, c, size, tilt)) {
+            commit(c)
+            return
+        }
+
+        const world = node.querySelector<HTMLElement>('.tn-world')!
+        const scale = base(size) * c.zoom
+        const sy = scale * tilt
+        const tx = size.width / 2 + (a.x - c.x) * scale
+        const ty = size.height / 2 + (a.y - c.y) * sy
+        node.dataset.center = c.x + ',' + c.y
+        world.style.transform = `translate3d(${tx}px,${ty}px,0)`
+        if (node.dataset.zoom === String(c.zoom)) return
+        node.dataset.zoom = String(c.zoom)
+        world.style.width = a.w * scale + 'px'
+        world.style.height = a.h * sy + 'px'
+        world.querySelectorAll<HTMLElement>('.tn-survey, .tn-streets, .tn-terrain').forEach((layer) => {
+            layer.style.transform = `scale(${scale},${sy})`
+        })
+        if (scaleBar.current) scaleBar.current.style.transform = `scaleX(${c.zoom / placement.zoom})`
+    }
     function moveTouch(c: Camera) {
         live.current = c
-        if (!touchFrame.current)
-            touchFrame.current = requestAnimationFrame(() => {
-                touchFrame.current = 0
-                setCamera(live.current)
-            })
+        if (!touchFrame.current) touchFrame.current = requestAnimationFrame(projectTouch)
     }
     function persist() {
         save(mode, live.current)
@@ -436,6 +464,10 @@ export function CampusMap(props: MapProps) {
         measure()
         return () => observer.disconnect()
     }, [])
+    useLayoutEffect(() => {
+        if (mobile && scaleBar.current)
+            scaleBar.current.style.transform = `scaleX(${live.current.zoom / placement.zoom})`
+    })
     const mobileSelection = mobile && props.showPlace && !props.covered ? selected : ''
     function fitMobile() {
         return fitMobileMap(detail ? surveyBounds[site] : cityBounds, size, detail, tilt, agenda)
@@ -682,8 +714,9 @@ export function CampusMap(props: MapProps) {
         agenda
     ])
     // Declutter in world space, moving an agenda only when its label is obstructed.
-    const originX = x,
-        originY = y
+    const labelK = base(size) * placement.zoom
+    const originX = size.width / 2 - placement.x * labelK,
+        originY = size.height / 2 - placement.y * labelK * tilt
 
     // Priority is independent of the camera. Rank each location once, not
     // inside every comparison of every drag or zoom frame.
@@ -699,6 +732,8 @@ export function CampusMap(props: MapProps) {
         return pins.map((p) => ({ p, r: rank(p) })).sort((a, b) => a.r - b.r)
     }, [pins, target, layers.individual, flags.agenda, schedule, gates])
     const names = useMemo(() => {
+        const k = labelK,
+            ky = k * tilt
         const taken: { x: number; y: number; w: number; h: number }[] = []
         const result: MapPin[] = []
         // Do not place labels from buildings behind the high-rise on its facade.
@@ -824,8 +859,8 @@ export function CampusMap(props: MapProps) {
     }, [
         ranked,
         detail,
-        k,
-        ky,
+        labelK,
+        tilt,
         air,
         site,
         target,
@@ -841,7 +876,10 @@ export function CampusMap(props: MapProps) {
         size,
         obstacles
     ])
-    const doorLabels = useMemo(() => (gates ? gateLabels(names, k, ky) : null), [gates, names, k, ky])
+    const doorLabels = useMemo(
+        () => (gates ? gateLabels(names, labelK, labelK * tilt) : null),
+        [gates, names, labelK, tilt]
+    )
     const plan = picked ? (schedule.get(picked.name) ?? []) : []
     const shapes = useMemo(
         () =>
@@ -897,7 +935,11 @@ export function CampusMap(props: MapProps) {
         return (
             <svg
                 className={'tn-outline' + (preview ? ' preview' : '')}
-                style={{ left: (l - a.x) * k, top: (t - a.y) * ky, width: w * k, height: h * ky }}
+                style={{
+                    ...labelPosition(l - a.x, t - a.y, a, k, tilt),
+                    width: mobile ? (w / a.w) * 100 + '%' : w * k,
+                    height: mobile ? (h / a.h) * 100 + '%' : h * ky
+                }}
                 preserveAspectRatio="none"
                 viewBox={[l, t, w, h].join(' ')}
                 aria-hidden
@@ -911,10 +953,10 @@ export function CampusMap(props: MapProps) {
         )
     }
     function at(p: MapPin) {
-        const left = (p.x - a.x) * k
-        const top = (p.y - a.y - roofY(p, air)) * ky + (p.offsetY ?? 0)
-        return labelPosition(left, top)
+        return labelPosition(p.x - a.x, p.y - a.y - roofY(p, air), a, k, tilt, p.offsetY)
     }
+    // The mobile header and bottom tabs already mask the top and bottom edges.
+    const bleed = mobile ? panBuffer : 0
     const visible = open && allow
     const tools = visible && !props.covered && props.showTools && !(mobile && picked)
     return (
@@ -1003,12 +1045,13 @@ export function CampusMap(props: MapProps) {
                             tilt={tilt}
                             atlas={a}
                             k={k}
+                            labelK={labelK}
                             pins={names}
                             labels={labels}
                             layers={layers}
                             selected={selected}
                             hover={under?.name}
-                            viewport={mobile ? { x, y, ...size } : undefined}
+                            viewport={mobile ? { x: originX, y: originY, ...size } : undefined}
                             enabled={props.showTools}
                             select={(name) => {
                                 hover(null)
@@ -1022,16 +1065,15 @@ export function CampusMap(props: MapProps) {
                     {labels &&
                         flags.zones &&
                         !gates &&
-                        (!detail || k < 1.6) &&
+                        (!detail || labelK < 1.6) &&
                         (detail ? (site === 'handan' ? grounds : []) : districts).map(
                             ([x, y, text, font, deg]) => (
                                 <span
                                     key={text}
                                     className="tn-name"
                                     style={{
-                                        left: (x - a.x) * k,
-                                        top: (y - a.y) * ky,
-                                        fontSize: font * clamp(k, 0.66, 1.36),
+                                        ...labelPosition(x - a.x, y - a.y, a, k, tilt),
+                                        fontSize: font * clamp(labelK, 0.66, 1.36),
                                         transform: 'translate(-50%,-50%) rotate(' + deg + 'deg)'
                                     }}
                                 >
@@ -1040,12 +1082,12 @@ export function CampusMap(props: MapProps) {
                             )
                         )}
                     {names.map((p) => {
-                        const sx = p.x * k + x,
-                            sy = (p.y - roofY(p, air)) * ky + y + (p.offsetY ?? 0)
+                        const sx = p.x * labelK + originX,
+                            sy = (p.y - roofY(p, air)) * labelK * tilt + originY + (p.offsetY ?? 0)
                         if (
-                            sx < -190 ||
+                            sx < -190 - bleed ||
                             sy < -(p.agendaBox?.h ?? 55) ||
-                            sx > size.width + (p.align === 'left' ? 190 : 30) ||
+                            sx > size.width + (p.align === 'left' ? 190 : 30) + bleed ||
                             sy > size.height + 30
                         )
                             return null
@@ -1144,7 +1186,7 @@ export function CampusMap(props: MapProps) {
                 !searchOpen &&
                 !picked &&
                 flags.scale &&
-                !layerOpen && <MapKey site={site} air={air} k={k} />}
+                !layerOpen && <MapKey site={site} air={air} k={labelK} bar={scaleBar} />}
 
             {visible && !props.covered && props.showTools && hint && !searchOpen && (
                 <div

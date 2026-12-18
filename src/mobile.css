@@ -326,6 +326,12 @@ html.tn-mobile {
     -webkit-touch-callout: none;
 }
 
+.tn-mobile .tn-geography {
+    contain: layout paint;
+}
+.tn-mobile .tn-world {
+    contain: layout style size;
+}
 /* Keep the map and fixed-size labels on separate layers during zoom. */
 .tn-mobile .tn-survey,
 .tn-mobile .tn-streets,
@@ -333,9 +339,11 @@ html.tn-mobile {
 .tn-mobile .tn-road-name {
     will-change: transform;
 }
-.tn-mobile .tn-world :is(.tn-pin, .tn-road-name) {
-    left: 0;
-    top: 0;
+/* Keep the legend bounds steady so its ResizeObserver does not invalidate
+   the label layout whenever the length of the scale bar changes. */
+.tn-mobile .tn-map-key .tn-map-scale {
+    width: 105px;
+    grid-template-columns: 105px;
 }
 @media (prefers-reduced-motion: no-preference) {
     .tn-mobile .tn-world :is(.tn-pin, .tn-road-name) {

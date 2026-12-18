@@ -73,7 +73,10 @@ test('invalid plugin storage does not become a route', () => {
 })
 
 import { locations, allPlaces, findPlaces } from '../src/model.ts'
-import { base, bounds, fitMobileMap, zoomAt, pan, pinch, initial, valid, wheelPixels, atlas } from '../src/camera.ts'
+import {
+    base, bounds, fitMobileMap, zoomAt, pan, pinch, initial, valid, wheelPixels, atlas,
+    needsPlacement, mapResolution
+} from '../src/camera.ts'
 
 test('every indexed place is within the rendered atlas and can be found by name', () => {
     assert.ok(locations.length >= 290)
@@ -152,6 +155,37 @@ test('mobile panoramas fit the map between the toolbars without changing desktop
             assert.ok(top + h * k * tilt <= height - (sideways ? 55 : 125))
         }
     }
+})
+
+test('touch label layout uses accumulated zoom and projected movement, including tilt', () => {
+    const size = { width: 390, height: 900, mobile: true }
+    const a = initial(true)
+    const needs = (next, tilt = 1) => needsPlacement(a, { ...a, ...next }, size, tilt)
+    assert.equal(needs({ zoom: 1.05, x: a.x + 14 }), false)
+    assert.equal(needs({ zoom: 1.15 }), true)
+    assert.equal(needs({ zoom: 0.85 }), true)
+    assert.equal(needs({ x: a.x + 50 }), true)
+    assert.equal(needs({ y: a.y + 50 }), true)
+    assert.equal(needs({ y: a.y + 50 }, 0.8), false)
+    assert.equal(needs({ y: a.y + 65 }, 0.8), true)
+})
+
+test('resolution stays stable when the gesture reverses near a tile or preview boundary', () => {
+    assert.equal(mapResolution(1.21), 'tiles')
+    assert.equal(mapResolution(1.19), 'plate')
+    assert.equal(mapResolution(0.4), 'preview')
+    let mode = mapResolution(1.17)
+    for (const density of [1.22, 1.17, 1.32]) {
+        mode = mapResolution(density, mode)
+        assert.equal(mode, 'plate')
+    }
+    assert.equal(mapResolution(1.4, mode), 'tiles')
+    assert.equal(mapResolution(1.17, 'tiles'), 'tiles')
+    assert.equal(mapResolution(1.08, 'tiles'), 'plate')
+    assert.equal(mapResolution(0.41, 'preview'), 'preview')
+    assert.equal(mapResolution(0.39, 'plate'), 'plate')
+    assert.equal(mapResolution(0.35, 'plate'), 'preview')
+    assert.equal(mapResolution(0.46, 'preview'), 'plate')
 })
 
 test('pinch anchors a moving midpoint across portrait, landscape and tilted maps', () => {

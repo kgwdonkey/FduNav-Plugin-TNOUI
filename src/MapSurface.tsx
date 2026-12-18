@@ -1,15 +1,23 @@
 import { mobile } from './mobile'
 import { BusIcon } from './ShuttlePanel'
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import type { Size } from './camera'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from 'react'
+import { mapResolution, type MapResolution, type Size } from './camera'
 import { mapScale, maps, siteIds, siteTitles, type Site } from './atlas'
 import type { Nav } from './ui'
 
-// Move labels without relayout or overriding their rotation and anchor transforms.
-// Older WebViews without individual transforms can still position them via left/top.
-const translateLabels = mobile && CSS.supports('translate', '0px')
-export function labelPosition(left: number, top: number): CSSProperties {
-    return translateLabels ? { translate: `${left}px ${top}px` } : { left, top }
+// Only the map bounds change between label passes. Percentages anchor the
+// labels to those bounds; the leader offset and the text remain in CSS pixels.
+export function labelPosition(
+    x: number,
+    y: number,
+    atlas: { w: number; h: number },
+    k: number,
+    tilt: number,
+    dy = 0
+): CSSProperties {
+    if (!mobile) return { left: x * k, top: y * k * tilt + dy }
+    const top = (y / atlas.h) * 100 + '%'
+    return { left: (x / atlas.w) * 100 + '%', top: dy ? `calc(${top} + ${dy}px)` : top }
 }
 
 // The mobile host serves local images with no-store. Browsers can still
@@ -60,8 +68,8 @@ function MapImage({ src, style, className }: { src: string; style?: CSSPropertie
     )
 }
 
-// Decode just the detail tiles intersecting the viewport, with bleed on each
-// edge and a continuous low-resolution plate while a neighbouring tile loads.
+// Decode visible tiles with edge bleed. The low-resolution plate stays
+// underneath while a neighbouring tile loads.
 export function SurveyLayer({
     site,
     air,
@@ -80,16 +88,15 @@ export function SurveyLayer({
     size: Size
 }) {
     const stem = './atlas/' + site + '-' + (air ? 'air' : 'plan')
-    const tiles = []
-    const density = k * window.devicePixelRatio
-    // The normal plate already has one source pixel per map unit. Only
-    // decode 2x tiles when the display actually needs more resolution.
-    const detailed = density > 1.2
-    const preview = detailed || density <= 0.4
+    const recent = useRef<{ stem: string; keys: number[]; resolution: MapResolution } | null>(null)
+    const previous = mobile && recent.current?.stem === stem ? recent.current : null
+    const keys: number[] = []
+    const resolution = mapResolution(k * window.devicePixelRatio, previous?.resolution)
+    const preview = resolution !== 'plate'
     const marginX = mobile ? 40 : 110
     // On mobile the opaque header and tab bar already cover the vertical edges.
     const marginY = mobile ? 0 : 110
-    if (detailed) {
+    if (resolution === 'tiles') {
         for (let i = 0; i < 4; i++)
             for (let j = 0; j < 4; j++) {
                 const left = x + (i * 768 - 750) * k,
@@ -101,11 +108,27 @@ export function SurveyLayer({
                     top + 704 * k * tilt < -marginY
                 )
                     continue
-                const src = stem + '-' + i + j + '.webp'
-                const style = { left: 768 * i - 0.5, top: 704 * j - 0.5, width: 769, height: 705 }
-                tiles.push(<MapImage key={src} src={src} style={style} />)
+                keys.push(i * 4 + j)
             }
+        // Reuse the previous view's decoded tiles on a quick reversal. Never
+        // fetch offscreen images or evict a visible tile to fill this budget.
+        if (previous) {
+            for (const key of previous.keys) {
+                if (keys.length >= 4) break
+                if (!keys.includes(key)) keys.push(key)
+            }
+        }
     }
+    useLayoutEffect(() => {
+        if (mobile) recent.current = { stem, keys, resolution }
+    })
+    const tiles = keys.map((key) => {
+        const i = Math.floor(key / 4),
+            j = key % 4
+        const src = stem + '-' + i + j + '.webp'
+        const style = { left: 768 * i - 0.5, top: 704 * j - 0.5, width: 769, height: 705 }
+        return <MapImage key={src} src={src} style={style} />
+    })
     return (
         <div
             className="tn-survey"
@@ -275,7 +298,17 @@ export function SiteStrip({
     )
 }
 
-export function MapKey({ site, air, k }: { site: Site; air: boolean; k: number }) {
+export function MapKey({
+    site,
+    air,
+    k,
+    bar
+}: {
+    site: Site
+    air: boolean
+    k: number
+    bar: Ref<HTMLElement>
+}) {
     const { metres, width } = mapScale(site, k)
     return (
         <div className="tn-map-key">
@@ -289,7 +322,7 @@ export function MapKey({ site, air, k }: { site: Site; air: boolean; k: number }
                 <small>{air ? '斜俯视示意' : '平面示意'}</small>
             </span>
             <span className="tn-map-scale">
-                ≈ {metres} m<i style={{ width }} />
+                ≈ {metres} m<i ref={bar} style={{ width }} />
             </span>
         </div>
     )

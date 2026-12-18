@@ -11,6 +11,7 @@ export function Streets({
     site,
     tilt,
     k,
+    labelK,
     labels,
     layers,
     pins,
@@ -24,6 +25,7 @@ export function Streets({
     site: Site
     tilt: number
     k: number
+    labelK: number
     labels: boolean
     layers: Layers
     pins: Place[]
@@ -35,16 +37,16 @@ export function Streets({
 }) {
     const { paths, streets } = maps[site]
     const roads = useMemo(
-        () => roadLabels(k, pins, selected, site, tilt, layers),
-        [k, pins, selected, site, tilt, layers]
+        () => roadLabels(labelK, pins, selected, site, tilt, layers),
+        [labelK, pins, selected, site, tilt, layers]
     )
     const active = roadByName.get(selected),
         over = roadByName.get(hover ?? '')
     // Keep all placements for collision checks, but only paint nearby labels.
     const visible = viewport
         ? roads.filter((r) => {
-              const x = viewport.x + r.x * k
-              const y = viewport.y + r.y * k * tilt
+              const x = viewport.x + r.x * labelK
+              const y = viewport.y + r.y * labelK * tilt
               return x >= -110 && x <= viewport.width + 110 && y >= -110 && y <= viewport.height + 110
           })
         : roads
@@ -58,7 +60,7 @@ export function Streets({
                 viewBox={[atlas.x, atlas.y, atlas.w, atlas.h].join(' ')}
                 style={{ transform: 'scale(' + k + ',' + k * tilt + ')' }}
             >
-                {layers.flags.traces && k >= 0.7 && <path d={paths} className="tn-lanes" />}
+                {layers.flags.traces && labelK >= 0.7 && <path d={paths} className="tn-lanes" />}
                 {layers.flags.traces &&
                     streets.map((s) => <path key={s.name} d={s.line} data-level={s.level} />)}
                 {over && over !== active && <path className="tn-road-over" d={over.line} />}
@@ -79,7 +81,7 @@ export function Streets({
                         tabIndex={enabled ? 0 : -1}
                         aria-pressed={selected === r.name}
                         style={{
-                            ...labelPosition((r.x - atlas.x) * k, (r.y - atlas.y) * k * tilt),
+                            ...labelPosition(r.x - atlas.x, r.y - atlas.y, atlas, k, tilt),
                             transform:
                                 'translate(-50%,-50%) rotate(' +
                                 (Math.atan(Math.tan((r.angle * Math.PI) / 180) * tilt) * 180) / Math.PI +

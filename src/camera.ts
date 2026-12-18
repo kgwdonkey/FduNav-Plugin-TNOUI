@@ -8,6 +8,30 @@ export const atlas = (local: boolean, size?: Size) =>
 export const initial = (local: boolean): Camera => ({ x: 720, y: 450, zoom: local ? 1 : 1.05 })
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
 export const base = ({ width, height }: Size) => Math.max(width / 1440, height / 900) || 1
+
+// The background and all marker anchors follow every sample. Only repeat
+// collision checks when their previous placement no longer covers this view.
+export const panBuffer = 48
+export function needsPlacement(previous: Camera, next: Camera, size: Size, tilt: number) {
+    const scale = base(size) * next.zoom
+    return (
+        Math.abs(next.zoom / previous.zoom - 1) >= 0.12 ||
+        Math.abs(next.x - previous.x) * scale >= panBuffer ||
+        Math.abs(next.y - previous.y) * scale * tilt >= panBuffer
+    )
+}
+
+export type MapResolution = 'preview' | 'plate' | 'tiles'
+
+// A small reversal near a resolution boundary should not discard a decoded
+// plate and immediately fetch it again. Keep the original thresholds on load.
+export function mapResolution(density: number, previous?: MapResolution): MapResolution {
+    const tileThreshold = previous === 'tiles' ? 1.1 : previous ? 1.35 : 1.2
+    const previewThreshold = previous === 'preview' ? 0.45 : previous ? 0.36 : 0.4
+    if (density > tileThreshold) return 'tiles'
+    return density <= previewThreshold ? 'preview' : 'plate'
+}
+
 export function bounds(c: Camera, s: Size, local: boolean, tilt = 1): Camera {
     if (!valid(c)) c = initial(local)
     if (s.width <= 0 || s.height <= 0) return c

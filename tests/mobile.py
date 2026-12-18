@@ -206,9 +206,11 @@ def check(page, info):
                 return [pin.getAttribute('aria-label'), x, y, width, height]
             })
             return {zoom: Number(el.dataset.zoom), center: el.dataset.center,
-                    map: scale('.tn-survey'), world: scale('.tn-world'), labels}
+                    map: scale('.tn-survey'), roads: scale('.tn-streets'),
+                    world: scale('.tn-world'), labels}
         }""")
         assert state["world"] == 1 and state["labels"]
+        assert state["map"] == state["roads"]
         return state
 
     def check_zoom(start, ratio):
@@ -216,6 +218,22 @@ def check(page, info):
         assert abs(state["zoom"] / start["zoom"] - ratio) < 0.01
         assert abs(state["map"] / start["map"] - ratio) < 0.01
         return state
+
+    # An increment too small to require a new collision pass must still
+    # move the map, roads and labels on screen, in both directions.
+    before = projection()
+    touch("Start", (145, 360), (245, 360))
+    touch("Move", (141, 360), (249, 360))
+    subtle = check_zoom(before, 1.08)
+    assert [item[0] for item in subtle["labels"]] == [item[0] for item in before["labels"]]
+    assert subtle["labels"] != before["labels"]
+    touch("End")
+    assert projection() == subtle, "Small pinch snapped on release"
+    touch("Start", (141, 360), (249, 360))
+    touch("Move", (145, 360), (245, 360))
+    restored = check_zoom(before, 1)
+    touch("End")
+    assert projection() == restored, "Small reverse pinch snapped on release"
 
     before = projection()
     touch("Start", (155, 360), (235, 360))
