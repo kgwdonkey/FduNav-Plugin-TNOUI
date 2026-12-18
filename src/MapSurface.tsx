@@ -5,6 +5,13 @@ import type { Size } from './camera'
 import { mapScale, maps, siteIds, siteTitles, type Site } from './atlas'
 import type { Nav } from './ui'
 
+// Move labels without relayout or overriding their rotation and anchor transforms.
+// Older WebViews without individual transforms can still position them via left/top.
+const translateLabels = mobile && CSS.supports('translate', '0px')
+export function labelPosition(left: number, top: number): CSSProperties {
+    return translateLabels ? { translate: `${left}px ${top}px` } : { left, top }
+}
+
 // The mobile host serves local images with no-store. Browsers can still
 // retain their decoded pixels for many campus changes. Own the visible
 // bitmaps directly and release them when their layer leaves the map.

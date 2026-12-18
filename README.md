@@ -32,7 +32,7 @@
 
 ## 地图与性能
 
-主题比原生仪表盘占用更多内存，尤其是在高分辨率屏幕上缩放和切换校区时。手机登录前不加载校区图块。地图按视野和像素密度选择预览图、整图或高清图块。双指缩放期间会临时缩放当前画面，松开后再排版地名并加载对应清晰度的地图。
+主题比原生仪表盘占用更多内存，尤其是在高分辨率屏幕上缩放和切换校区时。手机登录前不加载校区图块。地图按视野和像素密度选择预览图、整图或高清图块。双指缩放时，地图和标注随手指位置同步更新，地名、路名和触控区域保持可读大小。松手后保留当前视图，抬起一根手指可以接着拖动。
 
 支持 `ImageBitmap` 和 `bitmaprenderer` 的浏览器会在图块离开视野缓冲区后释放位图，取消未完成的加载。旧版 WebView 自动回退到普通图片，内存占用取决于浏览器缓存。图块均来自插件安装包。若在低内存设备上频繁遇到页面重载，可从插件管理器恢复原生界面。
 
@@ -126,7 +126,7 @@ git clone https://github.com/CPJiNan/FduNav-Desktop.git
 git -C FduNav-Desktop checkout --detach bdd393d70eeb1a3f21d75f864b67ae60725be88b
 npm --prefix FduNav-Desktop ci
 git clone https://github.com/CPJiNan/FduNav-Mobile.git
-git -C FduNav-Mobile checkout --detach ff8e4789e6fb87572396ba9b793b5bba43d977aa
+git -C FduNav-Mobile checkout --detach eaae63af5c0fa3f3356af34e47e32d970c88bb15
 npm --prefix FduNav-Mobile install --include=dev --no-package-lock
 # 将配套的 FduNav-Plugin-TNOUI 源码放在同级目录
 cd FduNav-Plugin-TNOUI

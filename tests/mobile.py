@@ -196,18 +196,68 @@ def check(page, info):
     expect(world).to_have_attribute("data-projection", "air")
     expect(find(".tn-survey canvas:not(.tn-plate)[data-ready]").first).to_be_attached()
     print("PASS delayed map loading, bitmap tiles and image fallback")
-    before = float(world.get_attribute("data-zoom"))
+
+    def projection():
+        # Inspect the actual map layers, not just the camera's declared zoom.
+        state = world.evaluate("""el => {
+            const scale = selector => new DOMMatrix(getComputedStyle(el.querySelector(selector)).transform).a
+            const labels = Array.from(el.querySelectorAll('.tn-pin,.tn-road-name'), pin => {
+                const {x, y, width, height} = pin.getBoundingClientRect()
+                return [pin.getAttribute('aria-label'), x, y, width, height]
+            })
+            return {zoom: Number(el.dataset.zoom), center: el.dataset.center,
+                    map: scale('.tn-survey'), world: scale('.tn-world'), labels}
+        }""")
+        assert state["world"] == 1 and state["labels"]
+        return state
+
+    def check_zoom(start, ratio):
+        state = projection()
+        assert abs(state["zoom"] / start["zoom"] - ratio) < 0.01
+        assert abs(state["map"] / start["map"] - ratio) < 0.01
+        return state
+
+    before = projection()
     touch("Start", (155, 360), (235, 360))
+    touch("Move", (135, 360), (255, 360))
+    check_zoom(before, 1.5)
     touch("Move", (115, 360), (275, 360))
-    scale = "() => new DOMMatrix(getComputedStyle(document.querySelector('.tn-world')).transform).a"
-    assert abs(world.evaluate(scale) - 2) < 0.01
+    held = check_zoom(before, 2)
     touch("End")
-    assert abs(float(world.get_attribute("data-zoom")) - before * 2) < 0.01
-    assert world.evaluate(scale) == 1
+    assert projection() == held, "Map or labels jumped on zoom-in release"
+
     touch("Start", (115, 360), (275, 360))
     touch("Move", (135, 360), (255, 360))
+    check_zoom(held, 0.75)
+    touch("Move", (155, 360), (235, 360))
+    smaller = check_zoom(held, 0.5)
+    touch("End")
+    assert projection() == smaller, "Map or labels jumped on zoom-out release"
+
+    touch("Start", (155, 360), (235, 360))
+    touch("Move", (135, 360), (255, 360))
+    held = check_zoom(smaller, 1.5)
     touch("Cancel")
-    assert world.evaluate(scale) == 1
+    assert projection() == held, "Map changed on touch cancellation"
+    # CDP lifts all fingers on touchEnd. Release only the captured primary
+    # pointer here, then keep the real second contact moving via CDP.
+    world.evaluate("""el => el.addEventListener('pointerdown', e => {
+        el.dataset.firstPointer = e.pointerId
+    }, {capture: true, once: true})""")
+    touch("Start", (145, 360), (245, 360))
+    touch("Move", (135, 360), (255, 360))
+    held = projection()
+    world.evaluate("""el => el.dispatchEvent(new PointerEvent('pointerup', {
+        bubbles: true, pointerType: 'touch', isPrimary: true,
+        pointerId: Number(el.dataset.firstPointer), clientX: 135, clientY: 360
+    }))""")
+    assert projection() == held
+    touch("Move", (135, 360), (235, 330))
+    after = projection()
+    assert after["center"] != held["center"] and after["zoom"] == held["zoom"]
+    touch("End")
+    assert projection() == after
+    print("PASS live pinch, release, cancellation and continuing with one finger")
     center = world.get_attribute("data-center")
     touch("Start", (140, 431))
     touch("Move", (120, 361))
@@ -259,12 +309,13 @@ def check(page, info):
         hit_test(".tn-map-strip button, .tn-tools button, .tn-tabs button")
     tap(".tn-more")
     # A rotation can interrupt a two-finger gesture before pointerup.
+    before = projection()
     touch("Start", (370, 510), (450, 510))
     touch("Move", (340, 510), (480, 510))
-    assert world.evaluate(scale) > 1
+    held = check_zoom(before, 1.75)
     size(1194, 834)
     touch("Cancel")
-    assert world.evaluate(scale) == 1
+    assert projection()["zoom"] == held["zoom"]
     center = world.get_attribute("data-center")
     touch("Start", (620, 450))
     touch("Move", (555, 390))

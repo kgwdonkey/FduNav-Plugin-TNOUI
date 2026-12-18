@@ -14,7 +14,7 @@ import { labelOn, layerOf, togglePoint } from './layers'
 import { BusIcon } from './ShuttlePanel'
 import { stopByName } from './stops'
 import { nearestDeparture, routeQuery } from './shuttle'
-import { GateIcon, MapKey, MapLinks, SurveyLayer, CampusTabs, SiteStrip } from './MapSurface'
+import { GateIcon, MapKey, MapLinks, SurveyLayer, CampusTabs, SiteStrip, labelPosition } from './MapSurface'
 import { Panel } from './Window'
 import { Streets, NearRoad } from './Streets'
 import { gateLabels, roadByName, roadAt, type MapPin } from './roads'
@@ -252,9 +252,7 @@ export function CampusMap(props: MapProps) {
     const ref = useRef<HTMLDivElement>(null)
     const [size, resize] = useState({ width: innerWidth, height: innerHeight, mobile })
     const [camera, setCamera] = useState(() => bounds(cameras[mode], size, detail, tilt))
-    // During a pinch the compositor scales the last settled map, including
-    // the labels. Rebuild tiles and text at the final scale on release.
-    const [pinchStart, setPinchStart] = useState<Camera>()
+    const touchFrame = useRef(0)
     const [under, setUnder] = useState<Place>()
     const [hint, hover] = useState<{ p: Place; pos: XY } | null>(null)
     const drag = useRef<{
@@ -263,7 +261,7 @@ export function CampusMap(props: MapProps) {
         last: XY
         moved: boolean
         touch: boolean
-        second?: { id: number; last: XY }
+        second?: { id: number; last: XY; from: [XY, XY]; camera: Camera }
     } | null>(null)
     const [more, setMore] = useState(false)
     useEffect(() => {
@@ -275,16 +273,13 @@ export function CampusMap(props: MapProps) {
         frame = useRef(0)
     const active = useRef(mode),
         previousFocus = useRef(focusId)
-    const layout = pinchStart ?? camera
-    const k = base(size) * layout.zoom,
+    // Geometry follows the live camera. Text and touch targets stay in CSS pixels.
+    const k = base(size) * camera.zoom,
         a = atlas(detail, size)
     const ky = k * tilt
     const pins = detail ? survey.places : campuses
-    const x = size.width / 2 - layout.x * k,
-        y = size.height / 2 - layout.y * ky
-    const ratio = camera.zoom / layout.zoom
-    const translateX = size.width / 2 + (a.x - camera.x) * k * ratio
-    const translateY = size.height / 2 + (a.y - camera.y) * ky * ratio
+    const x = size.width / 2 - camera.x * k,
+        y = size.height / 2 - camera.y * ky
     const upcoming = building(data.next?.location ?? '')
     const target =
         selected ||
@@ -401,8 +396,14 @@ export function CampusMap(props: MapProps) {
             edge.current.frame = 0
         }
     }, [open, allow, searchOpen, mode, size, tilt, props.showTools])
+    function flushTouch() {
+        if (!touchFrame.current) return
+        cancelAnimationFrame(touchFrame.current)
+        touchFrame.current = 0
+        setCamera(live.current)
+    }
     function stop() {
-        setPinchStart(undefined)
+        flushTouch()
         haltEdge()
         cancelAnimationFrame(frame.current)
         frame.current = 0
@@ -411,6 +412,16 @@ export function CampusMap(props: MapProps) {
     function commit(c: Camera) {
         live.current = c
         setCamera(c)
+    }
+    // Both pointers can move in one display frame. Project the latest pair once
+    // and flush the last sample before handing off to the remaining finger.
+    function moveTouch(c: Camera) {
+        live.current = c
+        if (!touchFrame.current)
+            touchFrame.current = requestAnimationFrame(() => {
+                touchFrame.current = 0
+                setCamera(live.current)
+            })
     }
     function persist() {
         save(mode, live.current)
@@ -571,8 +582,7 @@ export function CampusMap(props: MapProps) {
         const d = drag.current
         if (d) {
             if (!d.touch || d.second || e.pointerType !== 'touch' || e.pointerId === d.id) return
-            setPinchStart(live.current)
-            d.second = { id: e.pointerId, last: start }
+            d.second = { id: e.pointerId, last: start, from: [d.last, start], camera: live.current }
             d.moved = blocked.current = true
             e.currentTarget.setPointerCapture(d.id)
             e.currentTarget.setPointerCapture(e.pointerId)
@@ -591,12 +601,13 @@ export function CampusMap(props: MapProps) {
         const d = drag.current
         const pt = { x: e.clientX, y: e.clientY }
         if (!d || (d.id !== e.pointerId && d.second?.id !== e.pointerId)) return
+        const last = d.id === e.pointerId ? d.last : d.second?.last
+        if (last && last.x === pt.x && last.y === pt.y) return
         if (d.second) {
             fitOnResize.current.delete(mode)
-            const from: [XY, XY] = [d.last, d.second.last]
             if (d.id === e.pointerId) d.last = pt
             else d.second.last = pt
-            commit(pinch(live.current, from, [d.last, d.second.last], size, detail, tilt))
+            moveTouch(pinch(d.second.camera, d.second.from, [d.last, d.second.last], size, detail, tilt))
             goal.current = live.current.zoom
             return
         }
@@ -605,7 +616,9 @@ export function CampusMap(props: MapProps) {
         fitOnResize.current.delete(mode)
         d.moved = true
         blocked.current = true
-        commit(pan(live.current, { x: pt.x - d.last.x, y: pt.y - d.last.y }, size, detail, tilt))
+        const next = pan(live.current, { x: pt.x - d.last.x, y: pt.y - d.last.y }, size, detail, tilt)
+        if (d.touch) moveTouch(next)
+        else commit(next)
         d.last = pt
     }
     function finish(e: PointerEvent<HTMLDivElement>) {
@@ -614,6 +627,7 @@ export function CampusMap(props: MapProps) {
         if (e.type === 'lostpointercapture' && e.currentTarget.hasPointerCapture(e.pointerId)) return
         haltEdge()
         if (e.type === 'pointerup') slide(e)
+        flushTouch()
         // Keep panning with the remaining finger without jumping or selecting a pin.
         if (d.second) {
             if (e.pointerId === d.id) {
@@ -621,9 +635,10 @@ export function CampusMap(props: MapProps) {
                 d.last = d.second.last
             }
             d.second = undefined
-            setPinchStart(undefined)
-        } else drag.current = null
-        persist()
+        } else {
+            drag.current = null
+            persist()
+        }
     }
     const schedule = useMemo(() => indexMapAgenda(data.items, detail), [detail, data.items])
     const pinsInfo = useMemo(() => {
@@ -895,10 +910,11 @@ export function CampusMap(props: MapProps) {
             </svg>
         )
     }
-    const at = (p: MapPin) => ({
-        left: (p.x - a.x) * k,
-        top: (p.y - a.y - roofY(p, air)) * ky + (p.offsetY ?? 0)
-    })
+    function at(p: MapPin) {
+        const left = (p.x - a.x) * k
+        const top = (p.y - a.y - roofY(p, air)) * ky + (p.offsetY ?? 0)
+        return labelPosition(left, top)
+    }
     const visible = open && allow
     const tools = visible && !props.covered && props.showTools && !(mobile && picked)
     return (
@@ -968,7 +984,7 @@ export function CampusMap(props: MapProps) {
                     style={{
                         width: a.w * k,
                         height: a.h * ky,
-                        transform: `translate3d(${translateX}px,${translateY}px,0) scale(${ratio})`
+                        transform: `translate3d(${x + a.x * k}px,${y + a.y * ky}px,0)`
                     }}
                 >
                     {detail ? (
@@ -992,6 +1008,7 @@ export function CampusMap(props: MapProps) {
                             layers={layers}
                             selected={selected}
                             hover={under?.name}
+                            viewport={mobile ? { x, y, ...size } : undefined}
                             enabled={props.showTools}
                             select={(name) => {
                                 hover(null)

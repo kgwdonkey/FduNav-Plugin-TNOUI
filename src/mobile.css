@@ -326,6 +326,23 @@ html.tn-mobile {
     -webkit-touch-callout: none;
 }
 
+/* Keep the map and fixed-size labels on separate layers during zoom. */
+.tn-mobile .tn-survey,
+.tn-mobile .tn-streets,
+.tn-mobile .tn-pin,
+.tn-mobile .tn-road-name {
+    will-change: transform;
+}
+.tn-mobile .tn-world :is(.tn-pin, .tn-road-name) {
+    left: 0;
+    top: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .tn-mobile .tn-world :is(.tn-pin, .tn-road-name) {
+        animation: tn-fade 100ms ease-out;
+    }
+}
+
 /* Keep results reachable when the keyboard leaves only a few rows. */
 .tn-mobile .tn-app .tn-lookup > input {
     min-height: 44px;

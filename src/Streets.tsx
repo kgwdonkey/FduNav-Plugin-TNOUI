@@ -3,6 +3,7 @@ import { useMemo } from 'react'
 import { roadLabels, roadByName } from './roads'
 import { maps, type Site } from './atlas'
 import type { Place } from './model'
+import { labelPosition } from './MapSurface'
 import type { Nav } from './ui'
 
 export function Streets({
@@ -15,6 +16,7 @@ export function Streets({
     pins,
     selected,
     hover,
+    viewport,
     enabled,
     select
 }: {
@@ -27,6 +29,7 @@ export function Streets({
     pins: Place[]
     selected: string
     hover?: string
+    viewport?: { x: number; y: number; width: number; height: number }
     enabled: boolean
     select: (name: string) => void
 }) {
@@ -37,6 +40,14 @@ export function Streets({
     )
     const active = roadByName.get(selected),
         over = roadByName.get(hover ?? '')
+    // Keep all placements for collision checks, but only paint nearby labels.
+    const visible = viewport
+        ? roads.filter((r) => {
+              const x = viewport.x + r.x * k
+              const y = viewport.y + r.y * k * tilt
+              return x >= -110 && x <= viewport.width + 110 && y >= -110 && y <= viewport.height + 110
+          })
+        : roads
     return (
         <>
             <svg
@@ -59,7 +70,7 @@ export function Streets({
                 )}
             </svg>
             {labels &&
-                roads.map((r) => (
+                visible.map((r) => (
                     <button
                         type="button"
                         className="tn-road-name"
@@ -68,8 +79,7 @@ export function Streets({
                         tabIndex={enabled ? 0 : -1}
                         aria-pressed={selected === r.name}
                         style={{
-                            left: (r.x - atlas.x) * k,
-                            top: (r.y - atlas.y) * k * tilt,
+                            ...labelPosition((r.x - atlas.x) * k, (r.y - atlas.y) * k * tilt),
                             transform:
                                 'translate(-50%,-50%) rotate(' +
                                 (Math.atan(Math.tan((r.angle * Math.PI) / 180) * tilt) * 180) / Math.PI +
