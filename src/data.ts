@@ -13,10 +13,12 @@ import type { WeatherCampus } from '@host/shared/weather'
 import type { Todo } from '@host/shared/todos'
 import type { MailOverview } from '@host/shared/mail'
 import type { PluginClient } from './sdk'
+import type { PluginManifest } from '@host/shared/plugins'
 import { readDining, portal, type MealRow } from './campus'
 import type { LibraryCrowding } from '@host/shared/library'
 import { circledCourse, orderTodos } from './model'
 import { useShuttle } from './useShuttle'
+import { mobile } from './mobile'
 interface Snapshot {
     events: CalendarEvent[]
     table: Timetable | null
@@ -41,12 +43,26 @@ export function when(x: CalendarOccurrence) {
 export function useClock() {
     const [now, set] = useState(() => new Date())
     useEffect(() => {
-        const t = setInterval(() => set(new Date()), 15000)
-        return () => clearInterval(t)
+        let timer = 0
+        function tick() {
+            clearTimeout(timer)
+            if (document.hidden) return
+            const current = new Date()
+            set((prev) =>
+                Math.floor(prev.getTime() / 60000) === Math.floor(current.getTime() / 60000) ? prev : current
+            )
+            timer = window.setTimeout(tick, 60000 - (current.getTime() % 60000))
+        }
+        tick()
+        document.addEventListener('visibilitychange', tick)
+        return () => {
+            clearTimeout(timer)
+            document.removeEventListener('visibilitychange', tick)
+        }
     }, [])
     return now
 }
-export function useCampusData(user: string | null, now: Date, client: PluginClient) {
+export function useCampusData(user: string | null, now: Date, client: PluginClient, manifest?: PluginManifest) {
     const [dining, setDining] = useState<{ rows: MealRow[]; busy: boolean; error: string; stamp: number }>({
         rows: [],
         busy: false,
@@ -55,31 +71,22 @@ export function useCampusData(user: string | null, now: Date, client: PluginClie
     })
     const mealSeq = useRef(0),
         mealPending = useRef(false)
-    const [canReadMeals, authorize] = useState(false)
-    const [canReadSchedule, permitSchedule] = useState(false)
+    const network = !!manifest?.accessPermissions?.includes('net')
+    const canReadMeals =
+        network &&
+        !!manifest?.accessPermissions?.includes('fudan-uis') &&
+        !!manifest.hostPermissions?.includes('https://my.fudan.edu.cn')
+    const canReadSchedule = network && !!manifest?.hostPermissions?.includes('https://www.xyfw.fudan.edu.cn')
     const shuttle = useShuttle(client, user, now, canReadSchedule)
     useEffect(() => {
-        let alive = true
-        void client
-            .call('plugins.get')
-            .then((r) => {
-                if (!alive || !r.ok) return
-                const own = r.data.installed.find((p) => p.manifest.id === client.pluginId)?.manifest
-                permitSchedule(
-                    !!own?.accessPermissions?.includes('net') &&
-                        !!own.hostPermissions?.includes('https://www.xyfw.fudan.edu.cn')
-                )
-                authorize(
-                    !!own?.accessPermissions?.includes('fudan-uis') &&
-                        !!own.accessPermissions.includes('net') &&
-                        !!own.hostPermissions?.includes('https://my.fudan.edu.cn')
-                )
-            })
-            .catch(() => {})
-        return () => {
-            alive = false
-        }
-    }, [client])
+        if (!dining.stamp) return
+        const timeout = setTimeout(() => {
+            setDining((current) =>
+                current.stamp === dining.stamp ? { ...current, rows: [], stamp: 0 } : current
+            )
+        }, Math.max(0, dining.stamp + 300000 - Date.now()))
+        return () => clearTimeout(timeout)
+    }, [dining.stamp])
     useEffect(() => {
         setDining({ rows: [], busy: false, error: '', stamp: 0 })
         mealPending.current = false
@@ -225,12 +232,13 @@ export function useCampusData(user: string | null, now: Date, client: PluginClie
                 msgs(force),
                 table(force),
                 library(force),
-                fetch(
-                    'weather',
-                    '天气',
-                    () => window.weather!.forecast(force),
-                    (a) => a.campuses
-                ),
+                (!mobile || force) &&
+                    fetch(
+                        'weather',
+                        '天气',
+                        () => window.weather!.forecast(force),
+                        (a) => a.campuses
+                    ),
                 fetch(
                     'mail',
                     '邮箱',

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { usePluginAppearance } from './pluginAppearance'
 import type { PluginClient, PluginSettingRoute, PluginDragRegion } from './sdk'
 
@@ -20,11 +20,13 @@ export function FrameSlot({
     client,
     route,
     kind,
+    reopen,
     onHost
 }: {
     client: PluginClient
     route: string
     kind: 'page' | 'settings'
+    reopen?: RefObject<(() => void) | null>
     onHost: () => void
 }) {
     const ref = useRef<HTMLDivElement>(null)
@@ -45,7 +47,7 @@ export function FrameSlot({
             opened = false
             previous = ''
         }
-        function update() {
+        function update(reopenPage = false) {
             frame = 0
             if (closed || failed) return
             // The sibling frame must never cover a title, action row or clipped
@@ -71,9 +73,9 @@ export function FrameSlot({
                 return
             }
             const key = JSON.stringify(region)
-            if (key === previous) return
+            if (!reopenPage && key === previous) return
             previous = key
-            const rpc = opened
+            const rpc = opened && !reopenPage
                 ? actions.setRegion(region)
                 : kind === 'page'
                   ? client.pages.open(route, region)
@@ -87,16 +89,18 @@ export function FrameSlot({
             })
         }
         function schedule() {
-            cancelAnimationFrame(frame)
-            frame = requestAnimationFrame(update)
+            if (!closed && !failed && !frame) frame = requestAnimationFrame(() => update())
+        }
+        if (reopen) {
+            reopen.current = () => {
+                cancelAnimationFrame(frame)
+                update(true)
+            }
         }
         // ResizeObserver does not see a position-only title-bar drag.
         // Coalesce into the next frame without closing the mounted provider.
         const panel = node.closest('.tn-floating')
-        const onMove = () => {
-            if (!frame) frame = requestAnimationFrame(update)
-        }
-        panel?.addEventListener('tn-panel-move', onMove)
+        panel?.addEventListener('tn-panel-move', schedule)
         const observer = new ResizeObserver(schedule)
         observer.observe(node)
         observer.observe(document.documentElement)
@@ -113,7 +117,8 @@ export function FrameSlot({
         update()
         return () => {
             closed = true
-            panel?.removeEventListener('tn-panel-move', onMove)
+            if (reopen) reopen.current = null
+            panel?.removeEventListener('tn-panel-move', schedule)
             observer.disconnect()
             intersections.disconnect()
             document.removeEventListener('transitionend', schedule, true)
@@ -123,7 +128,7 @@ export function FrameSlot({
             window.removeEventListener('scroll', schedule, true)
             close()
         }
-    }, [client, kind, route, retry])
+    }, [client, kind, route, retry, reopen])
     return (
         <div className="frame-slot" ref={ref}>
             {error ? (

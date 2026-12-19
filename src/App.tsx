@@ -11,7 +11,7 @@ import type { Cameras } from './Map'
 import { HintLayer } from './Hint'
 import { useLayoutEffect, useState, useEffect, useCallback, useRef, useMemo, type ReactNode } from 'react'
 import type { PluginClient, PluginViewState } from './sdk'
-import type { PluginServices, PluginRoute } from '@host/shared/plugins'
+import type { PluginManifest, PluginServices, PluginRoute } from '@host/shared/plugins'
 import type { AccountState } from '@host/shared/accounts'
 import type { Notice } from '@host/shared/notices'
 import type { MailItem } from '@host/shared/mail'
@@ -56,18 +56,18 @@ function useSession(api: PluginServices) {
     )
     const [failure, fail] = useState('')
     const [retry, again] = useState(0)
+    const accountRequest = useRef(0)
     const setAccount = useCallback((a: AccountState) => {
+        accountRequest.current++
         storeProfile(undefined)
         change(a)
         fail('')
     }, [])
     useEffect(() => {
-        let live = true,
-            seq = 0
         async function read() {
-            const n = ++seq
+            const n = ++accountRequest.current
             const r = await api.accounts.getState()
-            if (!live || n !== seq) return
+            if (n !== accountRequest.current) return
             if (r.ok) {
                 change((prev) => {
                     if (
@@ -87,7 +87,7 @@ function useSession(api: PluginServices) {
         void read()
         window.addEventListener('focus', read)
         return () => {
-            live = false
+            accountRequest.current++
             window.removeEventListener('focus', read)
         }
     }, [api, retry])
@@ -154,10 +154,12 @@ export function App({ client, services: api }: { client: PluginClient; services:
     const [labels, setLabels] = useState(saved.labels)
     const [searchOpen, setSearch] = useState(false)
     const [cameras, setCameras] = useState<Cameras>(saved.cameras)
-    const saveCamera = useCallback(
-        (mode: keyof Cameras, c: Camera) => setCameras((old) => ({ ...old, [mode]: c })),
-        []
-    )
+    const saveCamera = useCallback((mode: keyof Cameras, c: Camera) => {
+        setCameras((old) => {
+            const before = old[mode]
+            return before.x === c.x && before.y === c.y && before.zoom === c.zoom ? old : { ...old, [mode]: c }
+        })
+    }, [])
     const [roomy, expand] = useState(false)
     const deskScroll = useRef({ scroll: saved.scroll, folds: saved.folds })
     const [problem, report] = useState('')
@@ -166,14 +168,15 @@ export function App({ client, services: api }: { client: PluginClient; services:
     const [initialNotice, setNotice] = useState<Notice | null>(null)
     const [initialMail, setMail] = useState<MailItem | null>(null)
     const [task, setTask] = useState<string>()
-    const [pageRevision, bumpPage] = useState(0)
+    const reopenPage = useRef<(() => void) | null>(null)
     const [calendarView, calendar] = useState<CalendarView>('week')
     const [enabledViews, setViews] = useState(new Map<string, string>())
+    const [manifest, setManifest] = useState<PluginManifest>()
     const [overrides, setOverrides] = useState<string[]>([])
     const session = useSession(api)
     const { user, need } = session
     const now = useClock(),
-        data = useCampusData(user, now, client)
+        data = useCampusData(user, now, client, manifest)
     const onProfile = useCallback(
         (p: MessagePreferences) => {
             session.profile(p)
@@ -272,38 +275,47 @@ export function App({ client, services: api }: { client: PluginClient; services:
         body.querySelectorAll<HTMLDetailsElement>('details.tn-group').forEach((e, i) => {
             e.open = !pos.folds.includes(i)
         })
-        let waiting = pos.scroll > 0
-        const restore = () => {
-            if (!waiting) return
-            body.scrollTop = pos.scroll
-            if (Math.abs(body.scrollTop - pos.scroll) < 1) waiting = false
+        let saveTimer = 0
+        const save = () => {
+            clearTimeout(saveTimer)
+            saveCurrent.current()
         }
-        restore()
-        const watch = new MutationObserver(restore)
-        watch.observe(body, { childList: true, subtree: true })
+        const saveScroll = () => {
+            clearTimeout(saveTimer)
+            saveTimer = window.setTimeout(save, 100)
+        }
+        body.addEventListener('toggle', save, true)
+        body.addEventListener('scroll', saveScroll)
+        let timer = 0
         const cancel = () => {
-            waiting = false
-        }
-        body.addEventListener('wheel', cancel, { passive: true })
-        body.addEventListener('touchstart', cancel, { passive: true })
-        const timer = setTimeout(cancel, 3000)
-        return () => {
             watch.disconnect()
             clearTimeout(timer)
             body.removeEventListener('wheel', cancel)
             body.removeEventListener('touchstart', cancel)
         }
+        const restore = () => {
+            body.scrollTop = pos.scroll
+            if (Math.abs(body.scrollTop - pos.scroll) < 1) cancel()
+        }
+        const watch = new MutationObserver(restore)
+        if (pos.scroll > 0) {
+            watch.observe(body, { childList: true, subtree: true })
+            body.addEventListener('wheel', cancel, { passive: true })
+            body.addEventListener('touchstart', cancel, { passive: true })
+            timer = window.setTimeout(cancel, 3000)
+            restore()
+        }
+        return () => {
+            cancel()
+            clearTimeout(saveTimer)
+            body.removeEventListener('toggle', save, true)
+            body.removeEventListener('scroll', saveScroll)
+        }
     }, [hasAccess, layout, withSidebar])
     useEffect(() => {
         const save = () => saveCurrent.current()
         window.addEventListener('pagehide', save)
-        document.addEventListener('toggle', save, true)
-        document.addEventListener('scroll', save, true)
-        return () => {
-            window.removeEventListener('pagehide', save)
-            document.removeEventListener('toggle', save, true)
-            document.removeEventListener('scroll', save, true)
-        }
+        return () => window.removeEventListener('pagehide', save)
     }, [])
     useEffect(() => {
         saveCurrent.current()
@@ -406,9 +418,11 @@ export function App({ client, services: api }: { client: PluginClient; services:
             dismiss()
             return
         }
-        if (next === route && !home && !external) return
+        if (next === route && !home) {
+            if (external && next.startsWith('plugin.')) reopenPage.current?.()
+            return
+        }
         prepare(next)
-        if (next.startsWith('plugin.') && external) bumpPage((n) => n + 1)
         if (next === 'settings') toTab(need ?? 'general')
         page(next)
         if (next === 'dashboard') {
@@ -494,43 +508,40 @@ export function App({ client, services: api }: { client: PluginClient; services:
         let live = true
         // A widget's relative route is delivered both as a global event with its
         // owner and as a route-only message. Correlate the two, prefer the owner.
-        let widgetRoute = '',
-            reset = 0
-        const queued = new Map<string, number>()
-        const offWidget = api.plugins.onNavigateMain(({ route, pluginId }) => {
-            if (!live || !route.startsWith('plugin.') || route.includes('/')) return
-            const timer = queued.get(route)
-            if (timer !== undefined) {
-                clearTimeout(timer)
-                queued.delete(route)
-            } else {
-                widgetRoute = route
-                clearTimeout(reset)
-                reset = window.setTimeout(() => {
-                    widgetRoute = ''
-                }, 250)
-            }
-            navRef.current(`plugin.${pluginId}/${route.slice(7)}`)
-        })
-        const unsub = client.pages.onNavigate((p) => {
+        let pendingRoute: { route: PluginRoute; target: PluginRoute; widget: boolean } | undefined
+        let reset = 0
+        function navigate(route: PluginRoute, pluginId?: string) {
             if (!live) return
-            if (!p.startsWith('plugin.') || p.includes('/')) {
-                navRef.current(p)
+            clearTimeout(reset)
+            const previous = pendingRoute
+            pendingRoute = undefined
+            if (!route.startsWith('plugin.')) {
+                navRef.current(route)
                 return
             }
-            if (p === widgetRoute) {
-                widgetRoute = ''
+            const widget = pluginId !== undefined
+            const target: PluginRoute = widget ? `plugin.${pluginId}/${route.slice(7)}` : route
+            if (
+                previous &&
+                previous.widget !== widget &&
+                (previous.route === route || previous.target === target)
+            ) {
+                if (previous.widget) navRef.current(previous.target)
+                else if (!previous.route.includes('/')) navRef.current(target)
                 return
             }
-            clearTimeout(queued.get(p))
-            queued.set(
-                p,
-                window.setTimeout(() => {
-                    queued.delete(p)
-                    if (live) navRef.current(p)
-                }, 32)
-            )
+            const complete = route.includes('/')
+            if (complete) navRef.current(target)
+            pendingRoute = { route, target, widget }
+            reset = window.setTimeout(() => {
+                pendingRoute = undefined
+                if (!complete) navRef.current(target)
+            }, widget || complete ? 250 : 32)
+        }
+        const offWidget = api.plugins.onNavigateMain(({ route, pluginId }) => {
+            if (route.startsWith('plugin.') && !route.includes('/')) navigate(route, pluginId)
         })
+        const unsub = client.pages.onNavigate((route) => navigate(route))
         client.ready()
         void client.storage
             .get('layout')
@@ -546,6 +557,7 @@ export function App({ client, services: api }: { client: PluginClient; services:
         void loadSidebarItems()
         void api.plugins.get().then((r) => {
             if (!live || !r.ok) return
+            setManifest(r.data.installed.find((p) => p.manifest.id === client.pluginId)?.manifest)
             const views = new Map<string, string>(),
                 operations: string[] = []
             for (const p of r.data.installed) {
@@ -562,7 +574,6 @@ export function App({ client, services: api }: { client: PluginClient; services:
             off()
             offWidget()
             clearTimeout(reset)
-            queued.forEach(clearTimeout)
             detach()
             stop()
             void unsub.then(
@@ -724,7 +735,8 @@ export function App({ client, services: api }: { client: PluginClient; services:
         if (activePlugin)
             return (
                 <FrameSlot
-                    key={pageRevision}
+                    key={activePlugin.route}
+                    reopen={reopenPage}
                     client={client}
                     route={activePlugin.route}
                     kind="page"
@@ -741,6 +753,7 @@ export function App({ client, services: api }: { client: PluginClient; services:
                     account={session.account ?? null}
                     onAccount={(a) => {
                         session.setAccount(a)
+                        if (a.status === 'signed-in') toTab('general')
                         returnHome()
                     }}
                     requiredTab={need}

@@ -575,6 +575,20 @@ html.tn-mobile {
         min-height: 96px;
     }
 }
+@media (max-height: 250px) {
+    .tn-mobile .slot-panel .extension-hint {
+        display: none;
+    }
+}
+@media (max-height: 190px) {
+    .tn-mobile .tn-app .tno-settings:has(.slot-panel) {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr);
+    }
+    .tn-mobile .tn-app .tno-settings:has(.slot-panel) .settings-tabs {
+        display: none;
+    }
+}
 
 /* Leave room for all four pins on the city overview, even in landscape. */
 .tn-mobile .tn-geography[data-map='city'] {

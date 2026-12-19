@@ -3,8 +3,6 @@ import { useEffect, useRef } from 'react'
 import { PluginPanel } from '@host/renderer/src/plugins/PluginPanel'
 import type { PluginManagerTab } from '@host/shared/plugins'
 
-// API 1 exposes plugin management but a widget invocation is scoped to its owner.
-// Keep that one operation explicitly in the native manager.
 export function Manager({
     tab,
     sequence,
@@ -20,8 +18,8 @@ export function Manager({
     useEffect(() => {
         const node = ref.current!
         const handle = () => openHost()
-        node.addEventListener('tn-native-widgets', handle)
-        return () => node.removeEventListener('tn-native-widgets', handle)
+        node.addEventListener('tn-native-manager', handle)
+        return () => node.removeEventListener('tn-native-manager', handle)
     }, [openHost])
     return (
         <div
@@ -34,10 +32,10 @@ export function Manager({
         >
             <div className="tn-manager-help">
                 {mobile ? (
-                    '组件由原生管理器启动。轻触「返回整窗界面」回到主题。'
+                    '请在原生管理器中检查更新或打开组件。轻触「返回整窗界面」回到主题。'
                 ) : (
                     <>
-                        桌面组件由原生管理器启动。返回本界面时，在原生「插件」页按 <kbd>Esc</kbd>。
+                        请在原生管理器中检查更新、管理助手或打开桌面组件。在原生「插件」页按 <kbd>Esc</kbd> 返回。
                     </>
                 )}
             </div>

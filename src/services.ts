@@ -55,11 +55,24 @@ function service(client: PluginClient, namespace: keyof PluginServices) {
     })
 }
 
+function shareReading<T>(read: (refresh?: boolean) => Promise<T>) {
+    let pending: Promise<T> | undefined
+    return (refresh?: boolean) => {
+        if (refresh) return read(refresh)
+        pending ??= read(refresh).finally(() => {
+            pending = undefined
+        })
+        return pending
+    }
+}
+
 export function installServices(client: PluginClient) {
     const namespaces = manifest.permissions as (keyof PluginServices)[]
     const services = Object.fromEntries(
         namespaces.map((namespace) => [namespace, service(client, namespace)])
     ) as unknown as PluginServices
+    services.library.crowding = shareReading(services.library.crowding)
+    services.weather.forecast = shareReading(services.weather.forecast)
     Object.assign(window, services)
     return services
 }

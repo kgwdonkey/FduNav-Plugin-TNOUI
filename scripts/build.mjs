@@ -21,9 +21,10 @@ async function bundle(host, platform) {
                 name: 'theme-host-panel',
                 enforce: 'pre',
                 transform(source, id) {
-                    if (id.replaceAll('\\', '/').includes('/src/preload/'))
+                    const file = id.replaceAll('\\', '/')
+                    if (file.includes('/src/preload/'))
                         throw new Error('Host preloads cannot run in the plugin frame')
-                    if (id.replaceAll('\\', '/').endsWith('/renderer/src/NoticesPage.tsx')) {
+                    if (file.endsWith('/renderer/src/NoticesPage.tsx')) {
                         const heading = '{selected.title}</h1>'
                         if (source.includes(heading))
                             return (
@@ -32,20 +33,43 @@ async function bundle(host, platform) {
                             )
                         return
                     }
-                    if (!id.replaceAll('\\', '/').endsWith('/renderer/src/plugins/PluginPanel.tsx')) return
+                    if (file.endsWith('/renderer/src/AboutPanel.tsx')) {
+                        const version = '<span>{version}</span>'
+                        if (!source.includes('function AboutPanel()') || !source.includes(version) ||
+                            !source.includes('const updates = window.appUpdates'))
+                            throw new Error('Check the bundled host About panel before upgrading FduNav')
+                        return source
+                            .replace('function AboutPanel()', 'function AboutPanel({children})')
+                            .replace(version, version + '{!updates && children}')
+                    }
+                    if (!file.endsWith('/renderer/src/plugins/PluginPanel.tsx')) return
+                    const openManager =
+                        'event => { event.currentTarget.dispatchEvent(new CustomEvent("tn-native-manager", {bubbles:true})) }'
                     const adapted = source
                         .replace(
-                            'openWidget(manifest.id, widget.id)',
-                            'event.currentTarget.dispatchEvent(new CustomEvent("tn-native-widgets", {bubbles:true}))'
-                        )
-                        .replace(
-                            /onClick=\{\(\) => \{\s*event\.currentTarget\.dispatchEvent/,
-                            'onClick={event => { event.currentTarget.dispatchEvent'
+                            /onClick=\{\(\) => \{\s*openWidget\(manifest\.id, widget\.id\)\s*\}\}/,
+                            'onClick={' + openManager + '}'
                         )
                         .replace('>打开{widget.title}', '>在原生窗口管理「{widget.title}」')
+                        .replace(
+                            /useEffect\(\(\) => \{\s*void loadMarket\(true\)\s*\}, \[\]\)/,
+                            `const [marketRequested, requestMarket] = useState(false)
+                            useEffect(() => {
+                                if (tab !== 'market' || marketRequested) return
+                                requestMarket(true)
+                                void loadMarket(true)
+                            }, [tab, marketRequested])`
+                        )
+                        .replace(
+                            /disabled=\{blocked \|\| !updateApi \|\| (!installedReady [^}]+)\}\s+onClick=\{checkUpdates\}>\{(checking [^}]+)\}/,
+                            `disabled={blocked || $1} onClick={updateApi ? checkUpdates : ${openManager}}>` +
+                                "{updateApi ? ($2) : '在宿主检查更新'}"
+                        )
                         .replace('window.location.reload()', '/* the host reloads on application changes */')
-                    if (!adapted.includes('onClick={event => { event.currentTarget.dispatchEvent'))
+                    if (!adapted.includes('onClick={' + openManager + '}'))
                         throw new Error('Check the bundled host widget action before upgrading FduNav')
+                    if (source.includes('window.pluginUpdates') && !adapted.includes('在宿主检查更新'))
+                        throw new Error('Check the bundled host update action before upgrading FduNav')
                     return adapted
                 }
             }

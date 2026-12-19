@@ -84,9 +84,11 @@
 
 仅声明 views.app。普通插件管理、市场和安装入口在主题内。第三方独立页面按宿主发布的路由和区域挂载，拖动、最大化和还原时同步更新宿主页面位置，扩展自身的配色和输入不受主题覆盖。支持设置插槽的宿主直接挂载扩展设置，可切回内置面板。旧版宿主要在「原生插件管理」里切到相应分类。
 
-支持[通用外观参数](https://github.com/kgwdonkey/FduNav-Plugin-Codex/tree/v1.4.1/integrations/appearance)的设置扩展和页面可沿用主题的深色面板、青色强调色、紧凑按钮和内边距。已适配 Codex 连接 v1.4.1。进入 LLM 分类时默认显示已启用的扩展，点「使用内置面板」切换，离开后再次进入会恢复扩展。主动打开宿主原版设置时保留宿主自己的外观。
+支持[通用外观参数](https://github.com/kgwdonkey/FduNav-Plugin-Codex/tree/main/integrations/appearance)的设置扩展和页面可沿用主题的深色面板、青色强调色、紧凑按钮和内边距。桌面端兼容 Codex 连接 v1.4.1，手机和平板需要支持移动宿主的 Codex 连接构建。进入 LLM 分类时默认显示已启用的扩展，点「使用内置面板」切换，离开后再次进入会恢复扩展。主动打开宿主原版设置时保留宿主自己的外观。
 
-API 1 只允许插件控制自己的桌面组件。需要打开其他插件的桌面组件时，点「在原生窗口管理」后在原生插件管理器中打开，返回时在原生「插件」页按 Esc。内置页面替换和原生操作覆盖同样由宿主负责。主题没有修改宿主、第三方插件代码或它们的存储。
+主程序更新和插件更新均由宿主检查。在「关于」点「在宿主检查更新」后，点原生版本号旁的刷新按钮查看主程序更新。在「插件」点同名按钮后，点原生插件管理器中的「检查更新」查看插件版本变动并确认是否安装。旧宿主若不能直接打开设置，请先进入原生窗口，再选择「关于」或「插件」。点「返回整窗界面」可回到主题。
+
+API 1 只允许插件控制自己的组件。点「在原生窗口管理」后可在宿主打开其他插件的组件。内置页面替换和原生操作覆盖同样由宿主负责。主题没有修改宿主、第三方插件代码或它们的存储。
 
 ## 地图与字体
 
@@ -123,10 +125,10 @@ API 1 只允许插件控制自己的桌面组件。需要打开其他插件的�
 
 ```sh
 git clone https://github.com/CPJiNan/FduNav-Desktop.git
-git -C FduNav-Desktop checkout --detach bdd393d70eeb1a3f21d75f864b67ae60725be88b
+git -C FduNav-Desktop checkout --detach 77989e48b1f8528ceed8ff38eaa5c1243cdd0324
 npm --prefix FduNav-Desktop ci
 git clone https://github.com/CPJiNan/FduNav-Mobile.git
-git -C FduNav-Mobile checkout --detach eaae63af5c0fa3f3356af34e47e32d970c88bb15
+git -C FduNav-Mobile checkout --detach d1ec727ed35f01b97be862e0afde36325f9e920d
 npm --prefix FduNav-Mobile install --include=dev --no-package-lock
 # 将配套的 FduNav-Plugin-TNOUI 源码放在同级目录
 cd FduNav-Plugin-TNOUI

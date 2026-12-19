@@ -4,11 +4,11 @@ import { useEffect, useMemo, useState } from 'react'
 import type { PluginClient, PluginViewState, PluginSettingRoute } from './sdk'
 import { Manager } from './Manager'
 import { FrameSlot } from './FrameSlot'
-import type { KeyboardEvent, ReactNode } from 'react'
+import type { ComponentType, KeyboardEvent, ReactNode } from 'react'
 import type { AccountState } from '@host/shared/accounts'
 import type { MessagePreferences } from '@host/shared/message-preferences'
 import { type BuiltinSetting, pluginApiVersion, type PluginPageLink } from '@host/shared/plugins'
-import { AboutPanel } from '@host/renderer/src/AboutPanel'
+import { AboutPanel as BuiltinAboutPanel } from '@host/renderer/src/AboutPanel'
 import { AccountPanel } from '@host/renderer/src/AccountPanel'
 import { DailySettingsPanel } from '@host/renderer/src/DailyReportPage'
 import { GeneralPanel } from '@host/renderer/src/GeneralPanel'
@@ -24,6 +24,7 @@ import { SourcesPanel } from '@host/renderer/src/SourcesPanel'
 
 export type SettingsTab = BuiltinSetting | 'plugins'
 export type SettingsRequirement = 'account' | 'messages' | null
+const AboutPanel: ComponentType<{ children: ReactNode }> = BuiltinAboutPanel
 
 export const settingsTabs = [
     { id: 'general', label: '通用', icon: 'settings' },
@@ -101,6 +102,14 @@ export function Settings({
     const route = `settings.${tab}` as PluginSettingRoute
     const link = client.capabilities.settings ? state.settings?.find((e) => e.route === route) : undefined
     const owner = enabledViews.get(route)
+    const label = settingsTabs.find((t) => t.id === tab)?.label
+    function openHostSettings(target: PluginSettingRoute) {
+        fail('')
+        if (!client.capabilities.settings) return openManager()
+        void client.settings.open(target).catch(() =>
+            fail(`无法直接打开此设置。请在原生窗口选择「${label}」。`)
+        )
+    }
     const panels: Record<SettingsTab, ReactNode> = {
         general: <GeneralPanel runtime={runtime} />,
         daily: <DailySettingsPanel />,
@@ -121,7 +130,13 @@ export function Settings({
                 openHost={openManager}
             />
         ),
-        about: <AboutPanel />
+        about: (
+            <AboutPanel>
+                <button type="button" className="secondary-button" onClick={() => openHostSettings('settings.about')}>
+                    {client.capabilities.settings ? '在宿主检查更新' : '打开原生设置后选择「关于」'}
+                </button>
+            </AboutPanel>
+        )
     }
     function move(e: KeyboardEvent<HTMLButtonElement>) {
         const items = settingsTabs.filter((t) => tabAllowed(t.id, requiredTab))
@@ -200,19 +215,20 @@ export function Settings({
                         >
                             {mounted ? '使用内置面板' : '返回扩展'}
                         </button>
-                        <button
-                            className="secondary-button"
-                            onClick={() => void client.settings.open(route).catch((e) => fail(String(e)))}
-                        >
-                            在宿主打开
-                        </button>
+                        {tab === 'about' && !mounted ? (
+                            <span>如果宿主也显示此扩展，请在扩展中切回原版「关于」。</span>
+                        ) : (
+                            <button className="secondary-button" onClick={() => openHostSettings(route)}>
+                                在宿主打开
+                            </button>
+                        )}
                     </div>
                 )}
                 {!link && owner && (
                     <div className="extension-hint">
                         <span>
                             当前宿主不能嵌入「{owner}」。可在原生窗口选择「
-                            {settingsTabs.find((t) => t.id === tab)?.label}
+                            {label}
                             」。若分类置灰，请先打开「消息偏好」。
                             {mobile ? '轻触「返回整窗界面」返回。' : '返回时选「插件」并按 Esc。'}
                         </span>
@@ -221,10 +237,17 @@ export function Settings({
                         </button>
                     </div>
                 )}
-                {failure && <p role="alert">{failure}</p>}
+                {failure && (
+                    <div className="extension-hint" role="alert">
+                        <span>{failure}</span>
+                        <button type="button" className="secondary-button" onClick={openManager}>
+                            进入原生窗口
+                        </button>
+                    </div>
+                )}
                 {mounted ? (
                     <FrameSlot client={client} route={route} kind="settings"
-                        onHost={() => void client.settings.open(route).catch((e) => fail(String(e)))} />
+                        onHost={() => openHostSettings(route)} />
                 ) : (
                     panels[tab]
                 )}
