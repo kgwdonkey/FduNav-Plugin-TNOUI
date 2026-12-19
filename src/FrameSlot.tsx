@@ -37,14 +37,15 @@ export function FrameSlot({
     useLayoutEffect(() => {
         const node = ref.current!
         let failed = false
+        let mounted: Promise<void> | undefined
+        let latest: Promise<void> | undefined
         let closed = false,
-            opened = false,
             frame = 0,
             previous = ''
         const actions = kind === 'page' ? client.pages : client.settings
         function close() {
-            if (opened) void actions.close().catch(() => {})
-            opened = false
+            if (mounted) void actions.close().catch(() => {})
+            mounted = latest = undefined
             previous = ''
         }
         function update(reopenPage = false) {
@@ -75,14 +76,15 @@ export function FrameSlot({
             const key = JSON.stringify(region)
             if (!reopenPage && key === previous) return
             previous = key
-            const rpc = opened && !reopenPage
+            const rpc = mounted && !reopenPage
                 ? actions.setRegion(region)
                 : kind === 'page'
                   ? client.pages.open(route, region)
                   : client.settings.mount(route as PluginSettingRoute, region)
-            opened = true
+            if (!mounted || reopenPage) mounted = rpc
+            latest = rpc
             void rpc.catch((e) => {
-                if (closed || key !== previous) return
+                if (rpc !== mounted && rpc !== latest) return
                 failed = true
                 close()
                 setError(e instanceof Error ? e.message : '无法加载扩展页面')

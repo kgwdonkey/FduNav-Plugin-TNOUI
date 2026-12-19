@@ -338,11 +338,14 @@ export function App({ client, services: api }: { client: PluginClient; services:
         saveCurrent.current()
         void client.window.openPluginManager().catch((e) => report(String(e)))
     }, [client])
+    function cancelDismiss() {
+        leaving.current?.cancel()
+        leaving.current = null
+    }
     // The workspace has one visible surface. Route changes replace it. A
     // close always clears that surface, never unwinds an earlier route.
     function prepare(next: Page) {
-        leaving.current?.cancel()
-        leaving.current = null
+        cancelDismiss()
         saveCurrent.current()
         setSearch(false)
         showLayers(false)
@@ -419,6 +422,7 @@ export function App({ client, services: api }: { client: PluginClient; services:
             return
         }
         if (next === route && !home) {
+            cancelDismiss()
             if (external && next.startsWith('plugin.')) reopenPage.current?.()
             return
         }
