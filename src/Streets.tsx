@@ -1,5 +1,5 @@
 import { roadTitle, type Layers } from './layers'
-import { useMemo } from 'react'
+import { useMemo, type Ref } from 'react'
 import { roadLabels, roadByName } from './roads'
 import { maps, type Site } from './atlas'
 import type { Place } from './model'
@@ -7,6 +7,7 @@ import { labelPosition } from './MapSurface'
 import type { Nav } from './ui'
 
 export function Streets({
+    layerRef,
     atlas,
     site,
     tilt,
@@ -21,6 +22,7 @@ export function Streets({
     enabled,
     select
 }: {
+    layerRef: Ref<SVGSVGElement>
     atlas: { x: number; y: number; w: number; h: number }
     site: Site
     tilt: number
@@ -53,6 +55,7 @@ export function Streets({
     return (
         <>
             <svg
+                ref={layerRef}
                 className="tn-streets"
                 aria-hidden="true"
                 width={atlas.w}

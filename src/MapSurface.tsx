@@ -71,6 +71,7 @@ function MapImage({ src, style, className }: { src: string; style?: CSSPropertie
 // Decode visible tiles with edge bleed. The low-resolution plate stays
 // underneath while a neighbouring tile loads.
 export function SurveyLayer({
+    layerRef,
     site,
     air,
     k,
@@ -79,6 +80,7 @@ export function SurveyLayer({
     y,
     size
 }: {
+    layerRef: Ref<HTMLDivElement>
     site: Site
     air: boolean
     k: number
@@ -131,6 +133,7 @@ export function SurveyLayer({
     })
     return (
         <div
+            ref={layerRef}
             className="tn-survey"
             style={{ width: 3072, height: 2816, transform: 'scale(' + k + ',' + k * tilt + ')' }}
             aria-hidden

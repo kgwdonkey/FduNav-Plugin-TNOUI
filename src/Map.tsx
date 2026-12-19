@@ -252,6 +252,9 @@ export function CampusMap(props: MapProps) {
         )
     )
     const ref = useRef<HTMLDivElement>(null)
+    const worldRef = useRef<HTMLDivElement>(null)
+    const surfaceRef = useRef<HTMLDivElement>(null)
+    const streetsRef = useRef<SVGSVGElement>(null)
     const [size, resize] = useState({ width: innerWidth, height: innerHeight, mobile })
     const [camera, setCamera] = useState(() => bounds(cameras[mode], size, detail, tilt))
     // A release commits the exact camera without choosing a new set of labels.
@@ -285,7 +288,7 @@ export function CampusMap(props: MapProps) {
     const pins = detail ? survey.places : campuses
     const x = size.width / 2 - camera.x * k,
         y = size.height / 2 - camera.y * ky
-    const upcoming = building(data.next?.location ?? '')
+    const upcoming = useMemo(() => building(data.next?.location ?? ''), [data.next?.location])
     const target =
         selected ||
         (detail
@@ -331,14 +334,14 @@ export function CampusMap(props: MapProps) {
     const edge = useRef({ frame: 0, start: 0, last: 0, speed: { x: 0, y: 0 }, changed: false })
     function haltEdge() {
         const run = edge.current
-        cancelAnimationFrame(run.frame)
+        if (run.frame) cancelAnimationFrame(run.frame)
         run.frame = 0
         if (run.changed) persist()
         run.changed = false
     }
     function trackEdge(e: PointerEvent<HTMLDivElement>) {
+        if (mobile) return
         if (
-            mobile ||
             !open ||
             !allow ||
             searchOpen ||
@@ -392,6 +395,7 @@ export function CampusMap(props: MapProps) {
         run.frame = requestAnimationFrame(tick)
     }
     useEffect(() => {
+        if (mobile) return
         haltEdge()
         const end = () => haltEdge()
         document.addEventListener('visibilitychange', end)
@@ -426,12 +430,12 @@ export function CampusMap(props: MapProps) {
         touchFrame.current = 0
         const c = live.current
         const node = ref.current
-        if (!mobile || !node || needsPlacement(placement, c, size, tilt)) {
+        const world = worldRef.current
+        if (!mobile || !node || !world || needsPlacement(placement, c, size, tilt)) {
             commit(c)
             return
         }
 
-        const world = node.querySelector<HTMLElement>('.tn-world')!
         const scale = base(size) * c.zoom
         const sy = scale * tilt
         const tx = size.width / 2 + (a.x - c.x) * scale
@@ -442,12 +446,14 @@ export function CampusMap(props: MapProps) {
         node.dataset.zoom = String(c.zoom)
         world.style.width = a.w * scale + 'px'
         world.style.height = a.h * sy + 'px'
-        world.querySelectorAll<HTMLElement>('.tn-survey, .tn-streets, .tn-terrain').forEach((layer) => {
-            layer.style.transform = `scale(${scale},${sy})`
-        })
+        const transform = `scale(${scale},${sy})`
+        if (surfaceRef.current) surfaceRef.current.style.transform = transform
+        if (streetsRef.current) streetsRef.current.style.transform = transform
         if (scaleBar.current) scaleBar.current.style.transform = `scaleX(${c.zoom / placement.zoom})`
     }
     function moveTouch(c: Camera) {
+        const previous = live.current
+        if (previous.x === c.x && previous.y === c.y && previous.zoom === c.zoom) return
         live.current = c
         if (!touchFrame.current) touchFrame.current = requestAnimationFrame(projectTouch)
     }
@@ -457,7 +463,13 @@ export function CampusMap(props: MapProps) {
     useLayoutEffect(() => {
         const measure = () => {
             const r = ref.current?.getBoundingClientRect()
-            if (r?.width && r.height) resize({ width: r.width, height: r.height, mobile })
+            if (r?.width && r.height) {
+                resize((size) =>
+                    size.width === r.width && size.height === r.height
+                        ? size
+                        : { width: r.width, height: r.height, mobile }
+                )
+            }
         }
         const observer = new ResizeObserver(measure)
         observer.observe(ref.current!)
@@ -1022,6 +1034,7 @@ export function CampusMap(props: MapProps) {
                 }}
             >
                 <div
+                    ref={worldRef}
                     className={'tn-world ' + (detail ? 'local' : 'city')}
                     style={{
                         width: a.w * k,
@@ -1031,16 +1044,18 @@ export function CampusMap(props: MapProps) {
                 >
                     {detail ? (
                         (!mobile || allow) && (
-                            <SurveyLayer site={site} k={k} tilt={tilt} x={x} y={y} air={air} size={size} />
+                            <SurveyLayer layerRef={surfaceRef} site={site} k={k} tilt={tilt} x={x} y={y} air={air} size={size} />
                         )
                     ) : (
                         <div
+                            ref={surfaceRef}
                             className="tn-terrain"
                             style={{ width: a.w, height: a.h, transform: 'scale(' + k + ')' }}
                         />
                     )}
                     {detail && (
                         <Streets
+                            layerRef={streetsRef}
                             site={site}
                             tilt={tilt}
                             atlas={a}
