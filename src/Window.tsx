@@ -36,6 +36,24 @@ export function Panel({
     const swipe = useRef<{ id: number; x: number; y: number } | null>(null)
     const panel = useRef<HTMLElement>(null)
     const handle = useRef<HTMLDivElement>(null)
+    function cancelSwipe(e: { pointerId: number }) {
+        if (swipe.current?.id === e.pointerId) swipe.current = null
+    }
+    useLayoutEffect(() => {
+        if (!sheet) return
+        const cancel = () => {
+            swipe.current = null
+        }
+        window.addEventListener('resize', cancel)
+        window.addEventListener('blur', cancel)
+        document.addEventListener('visibilitychange', cancel)
+        return () => {
+            cancel()
+            window.removeEventListener('resize', cancel)
+            window.removeEventListener('blur', cancel)
+            document.removeEventListener('visibilitychange', cancel)
+        }
+    }, [sheet, full, title])
     useLayoutEffect(() => {
         // In the WebView, CSS owns the available height including keyboard resizes.
         if (mobile) return
@@ -174,9 +192,8 @@ export function Panel({
                     swipe.current = { id: e.pointerId, x: e.clientX, y: e.clientY }
                     e.currentTarget.setPointerCapture(e.pointerId)
                 }}
-                onPointerCancel={() => {
-                    swipe.current = null
-                }}
+                onPointerCancel={cancelSwipe}
+                onLostPointerCapture={cancelSwipe}
                 onPointerUp={(e) => {
                     const start = swipe.current
                     if (!start || start.id !== e.pointerId) return

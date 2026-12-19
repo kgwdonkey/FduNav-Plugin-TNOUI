@@ -397,10 +397,7 @@ export function CampusMap(props: MapProps) {
     useEffect(() => {
         if (mobile) return
         haltEdge()
-        const end = () => haltEdge()
-        document.addEventListener('visibilitychange', end)
         return () => {
-            document.removeEventListener('visibilitychange', end)
             cancelAnimationFrame(edge.current.frame)
             edge.current.frame = 0
         }
@@ -418,6 +415,12 @@ export function CampusMap(props: MapProps) {
         cancelAnimationFrame(frame.current)
         frame.current = 0
         goal.current = live.current.zoom
+    }
+    function interrupt() {
+        if (drag.current) blocked.current = true
+        drag.current = null
+        stop()
+        hover(null)
     }
     function commit(c: Camera) {
         live.current = c
@@ -485,9 +488,7 @@ export function CampusMap(props: MapProps) {
         return fitMobileMap(detail ? surveyBounds[site] : cityBounds, size, detail, tilt, agenda)
     }
     useLayoutEffect(() => {
-        stop()
-        drag.current = null
-        hover(null)
+        interrupt()
         setUnder(undefined)
         let c = active.current !== mode ? cameras[mode] : live.current
         active.current = mode
@@ -535,17 +536,10 @@ export function CampusMap(props: MapProps) {
         previousFocus.current = focusId
         commit(bounds(c, size, detail, tilt))
         goal.current = live.current.zoom
-        return () => {
-            stop()
-            drag.current = null
-        }
+        return interrupt
     }, [mode, focusId, size, tilt, mobileSelection, agenda])
     useEffect(() => {
-        if (!open || props.covered) {
-            stop()
-            hover(null)
-            drag.current = null
-        }
+        if (!open || props.covered) interrupt()
         persist()
     }, [open, mode, focusId, size, tilt, mobileSelection, props.covered])
     function zoom(z: number, anchor: XY) {
@@ -609,15 +603,15 @@ export function CampusMap(props: MapProps) {
         }
         node.addEventListener('wheel', wheel, { passive: false })
         const blur = () => {
-            drag.current = null
-            stop()
+            interrupt()
             persist()
-            hover(null)
         }
         window.addEventListener('blur', blur)
+        document.addEventListener('visibilitychange', blur)
         return () => {
             node.removeEventListener('wheel', wheel)
             window.removeEventListener('blur', blur)
+            document.removeEventListener('visibilitychange', blur)
         }
     }, [open, allow, mode, size, tilt, save])
     function start(e: PointerEvent<HTMLDivElement>) {
@@ -1029,7 +1023,7 @@ export function CampusMap(props: MapProps) {
                     }
                 }}
                 onDoubleClick={(e) => {
-                    if (!(e.target as Element).closest('button'))
+                    if (!blocked.current && !(e.target as Element).closest('button'))
                         zoom(live.current.zoom * 1.42, { x: e.clientX, y: e.clientY })
                 }}
             >
