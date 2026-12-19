@@ -142,6 +142,17 @@ body,
     height: 18px;
     flex: none;
 }
+.tn-app .about-version {
+    gap: 8px;
+}
+.tn-app .about-refresh {
+    width: 24px;
+    height: 24px;
+}
+.tn-app .about-refresh .icon {
+    width: 14px;
+    height: 14px;
+}
 .tn-app .tn-key {
     display: inline-grid;
     place-items: center;

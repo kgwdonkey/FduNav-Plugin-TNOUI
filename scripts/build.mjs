@@ -34,13 +34,14 @@ async function bundle(host, platform) {
                         return
                     }
                     if (file.endsWith('/renderer/src/AboutPanel.tsx')) {
-                        const version = '<span>{version}</span>'
-                        if (!source.includes('function AboutPanel()') || !source.includes(version) ||
-                            !source.includes('const updates = window.appUpdates'))
+                        const action = 'onClick={() => void check()}'
+                        if (!source.includes('function AboutPanel()') || !source.includes(action) ||
+                            !source.includes('{updates && <button'))
                             throw new Error('Check the bundled host About panel before upgrading FduNav')
                         return source
-                            .replace('function AboutPanel()', 'function AboutPanel({children})')
-                            .replace(version, version + '{!updates && children}')
+                            .replace('function AboutPanel()', 'function AboutPanel({openHost})')
+                            .replace('{updates && <button', '{(updates || openHost) && <button')
+                            .replace(action, 'onClick={updates ? () => void check() : openHost}')
                     }
                     if (!file.endsWith('/renderer/src/plugins/PluginPanel.tsx')) return
                     const openManager =
@@ -61,9 +62,8 @@ async function bundle(host, platform) {
                             }, [tab, marketRequested])`
                         )
                         .replace(
-                            /disabled=\{blocked \|\| !updateApi \|\| (!installedReady [^}]+)\}\s+onClick=\{checkUpdates\}>\{(checking [^}]+)\}/,
-                            `disabled={blocked || $1} onClick={updateApi ? checkUpdates : ${openManager}}>` +
-                                "{updateApi ? ($2) : '在宿主检查更新'}"
+                            /disabled=\{blocked \|\| !updateApi \|\| (!installedReady [^}]+)\}\s+onClick=\{checkUpdates\}/,
+                            `disabled={blocked || $1} title={updateApi ? undefined : '在宿主检查更新'} onClick={updateApi ? checkUpdates : ${openManager}}`
                         )
                         .replace('window.location.reload()', '/* the host reloads on application changes */')
                     if (!adapted.includes('onClick={' + openManager + '}'))

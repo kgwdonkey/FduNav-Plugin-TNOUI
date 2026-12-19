@@ -24,7 +24,7 @@ import { SourcesPanel } from '@host/renderer/src/SourcesPanel'
 
 export type SettingsTab = BuiltinSetting | 'plugins'
 export type SettingsRequirement = 'account' | 'messages' | null
-const AboutPanel: ComponentType<{ children: ReactNode }> = BuiltinAboutPanel
+const AboutPanel: ComponentType<{ openHost: () => void }> = BuiltinAboutPanel
 
 export const settingsTabs = [
     { id: 'general', label: '通用', icon: 'settings' },
@@ -130,13 +130,7 @@ export function Settings({
                 openHost={openManager}
             />
         ),
-        about: (
-            <AboutPanel>
-                <button type="button" className="secondary-button" onClick={() => openHostSettings('settings.about')}>
-                    {client.capabilities.settings ? '在宿主检查更新' : '打开原生设置后选择「关于」'}
-                </button>
-            </AboutPanel>
-        )
+        about: <AboutPanel openHost={() => openHostSettings('settings.about')} />
     }
     function move(e: KeyboardEvent<HTMLButtonElement>) {
         const items = settingsTabs.filter((t) => tabAllowed(t.id, requiredTab))
@@ -215,13 +209,9 @@ export function Settings({
                         >
                             {mounted ? '使用内置面板' : '返回扩展'}
                         </button>
-                        {tab === 'about' && !mounted ? (
-                            <span>如果宿主也显示此扩展，请在扩展中切回原版「关于」。</span>
-                        ) : (
-                            <button className="secondary-button" onClick={() => openHostSettings(route)}>
-                                在宿主打开
-                            </button>
-                        )}
+                        <button className="secondary-button" onClick={() => openHostSettings(route)}>
+                            在宿主打开
+                        </button>
                     </div>
                 )}
                 {!link && owner && (
