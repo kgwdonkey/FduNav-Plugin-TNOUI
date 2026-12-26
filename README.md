@@ -1,8 +1,10 @@
 # 新秩序 · 复旦校园
 
+**v2.0.2 仅支持提供插件 API 2 的 FduNav 桌面端。** [桌面版 2.0.2](https://github.com/kgwdonkey/FduNav-Plugin-TNOUI/releases/download/v2.0.2/package.zip) 与 [移动端及旧桌面端 1.8.0](https://github.com/kgwdonkey/FduNav-Plugin-TNOUI/releases/download/v1.8.0/package.zip) 使用相同的插件 ID。手机和平板请保留 1.8.0，跳过 2.x 桌面版更新。
+
 为 [FduNav Desktop](https://github.com/CPJiNan/FduNav-Desktop) 和 [FduNav Mobile](https://github.com/CPJiNan/FduNav-Mobile) 制作的 TNO 风格整窗主题。把课表、通知、待办、校园地图和功能插件放在同一张校园工作台上。地图与美术资源随插件安装，无需运行游戏。
 
-[下载已发布的标准版](https://github.com/kgwdonkey/FduNav-Plugin-TNOUI/releases/latest/download/package.zip) · [版本记录与校验值](https://github.com/kgwdonkey/FduNav-Plugin-TNOUI/releases) · [反馈问题](https://github.com/kgwdonkey/FduNav-Plugin-TNOUI/issues)
+[版本记录与校验值](https://github.com/kgwdonkey/FduNav-Plugin-TNOUI/releases) · [反馈问题](https://github.com/kgwdonkey/FduNav-Plugin-TNOUI/issues)
 
 ![江湾校区斜俯视与今日安排](https://raw.githubusercontent.com/kgwdonkey/FduNav-Plugin-TNOUI/main/docs/screenshots/jiangwan.png)
 
@@ -10,11 +12,19 @@
 
 ## 安装与更新
 
-**1.8.0 支持移动端。** 电脑、手机和平板使用同一个 `package.zip`。安装包按宿主加载对应的界面，地图和开屏素材共用一份。由 1.7.0 升级无需新增权限。上方发布链接可能仍是旧版，请核对插件管理页的版本。
+**安装包与源码构建**　v2.0.2 的 Release 附件 `package.zip` 对应本地桌面构建 `package-api2.zip` 和 `dist-desktop`。源码中仍保留 1.8.2 的兼容构建配置，本地生成的同名 `package.zip` 属于 API 1。安装时请按上方版本链接选择。新版宿主需要重新确认启用，API 2 没有原来的分项权限清单，请仅启用可信来源的插件。
+
+**桌面 API 2 专用版 2.0.2**　主窗口比主题更晚读完账号和消息偏好时，扩展设置会在等待期间有限次重试挂载。切换分类会取消等待，宿主明确要求登录或补全偏好时仍需完成设置。超过自动等待时间，可点「重试」。临时进入原生设置再返回时，主题会保留被覆盖的浮窗尺寸，避免把暂时隐藏误判为用户关闭页面。
+
+**1.8.2 与 2.0.1**　未完成登录或消息偏好时，可以从插件管理返回当前设置步骤。切回内置设置后恢复摘要入口。打开摘要后主动前往其他页面，迟到的通知内容不会打断导航。勾选待办后继续选中原任务。小窗失焦后停止拖动。退出地点检索后，键盘焦点回到检索按钮。图层筛选框先按 Esc 退出编辑，再按一次关闭面板。手机地图工具可通过 Esc、切换校区或再次点「地图」收起。
+
+**1.8.1 与 2.0.0**　账号无法确认时会收起个人工作台，重试通过后重新加载。任务树在更改完成状态前重新核对登录会话和待办内容，如有变更，请核对最新内容再操作。手动刷新期间切回窗口不会让旧缓存覆盖新课表。
+
+**1.8.0 支持移动端。** 电脑、手机和平板使用同一个 `package.zip`。安装包按宿主加载对应的界面，地图和开屏素材共用一份。由 1.7.0 升级无需新增权限。请使用上方 1.8.0 固定版本链接。
 
 **1.6.0 新增校车班表更新。** 因为新增总务处公开站点 `https://www.xyfw.fudan.edu.cn`，从 1.5.0 升级时，宿主可能停用插件并取消整窗选择。请核对权限后重新启用并选择主题。食堂查询从 1.4.1 起已并入标准版。历史下载名 `package-dining-opt-in.zip` 指向与 `package.zip` 完全相同的文件。
 
-1. 从上方下载 `package.zip`，保持 ZIP 原样。下载链接指向最新发布版，主分支可能包含尚未发布的更新。GitHub 自动生成的源码压缩包仅用于开发。
+1. 按平台选择上方的 `package.zip`，保持 ZIP 原样。更换版本前请先停用当前主题。GitHub 自动生成的源码压缩包仅用于开发。
 2. 进入 FduNav 的「设置 → 插件 → 安装插件 → 从压缩包安装」，选择下载的 ZIP。
 3. 查看权限并启用，选择「使用整窗界面」。插件 ID 保持为 `local.fdunav.tnoui`。
 4. 要退出主题，可在插件管理中点「恢复默认界面」。主题加载失败时可使用宿主安全模式。
@@ -71,22 +81,22 @@
 
 - 在地图上点击校车图标、右侧「校车」，或按 F 检索「校车」「邯郸到江湾」「张江到枫林」。按目的校区切换时自动定位对应上车点。点击「返程」切换反向站点。可查今天、明天、工作日、双休日，展开查看全部发车时间。
 - 七处常规上车点按总务处[交通指南](https://www.xyfw.fudan.edu.cn/39409/list.htm)标注。内置[2026 年秋季时刻表](https://www.xyfw.fudan.edu.cn/14/bf/c39309a464063/page.htm)包含工作日 183 班和双休日 43 班。已核对[枫林与张江周末班次调整](https://www.xyfw.fudan.edu.cn/13/d6/c16531a791510/page.htm)。这是按上海时间计算的计划发车时间，未提供车辆位置、剩余座位或实时到达时间。
-- 「更新班表」仅在点击时通过宿主发起无身份 GET 请求，从总务处页面读取同站 PDF。检查学期、时刻、方向、线路完整性，成功后在本次会话中使用。断网、格式改变或学期不匹配时保留上次有效版本。节假日、寒暑假与临时停运请核对[总务处公告](https://www.xyfw.fudan.edu.cn/16531/list.htm)。超出本版校历范围时可手动选择常规工作日或双休日作参考。
+- 「更新班表」仅在点击时通过宿主发起无身份 GET 请求，从总务处页面读取同站 PDF。检查学期、时刻、方向、线路完整性，成功后在本次会话中使用。断网、格式改变或学期不匹配时保留上次有效版本。节假日、寒暑假与临时停运请核对[总务处公告](https://www.xyfw.fudan.edu.cn/16531/list.htm)。内置班表用于 2026 年 9 月 19 日至 2027 年 1 月 9 日。仅当总务处页面提供同学期明确的完整起止日期且 PDF 校验通过，更新才会采用新的有效期。超出有效期时不预测下一班，仍可手动选择常规工作日或双休日作参考。
 - [旦挞的校车接口](https://github.com/DanXi-Dev/DanXi/blob/2d5d9d299f67bb8d52412648ed33f6ef36750078/lib/repository/fdu/bus_repository.dart)需要登录后提交 POST。FduNav 的统一身份请求仅支持 GET，本插件使用上述公开校表，不向校车站点发送账号或定位数据。
 
 ## 地点数据
 
 - 邯郸两馆、江湾李兆基图书馆、枫林康泉图书馆、张江图书馆及校区标记使用 FduNav 的图书馆客流服务。点开可看分馆人数和更新时间，支持手动刷新。没有独立数据时不拿校区总数填充。图书馆、食堂、教学楼的地点卡片同时列出当天匹配的安排。
 - 旦苑、北区食堂、南区食堂显示[校方常规供餐时段](https://www.xyfw.fudan.edu.cn/39407/list.htm)和[校方就餐指数入口](https://my.fudan.edu.cn/simple_list/stqk)。以[复旦大学的指标说明](https://news.fudan.edu.cn/2020/1020/c1559a106703/page.htm)为准，近五分钟的刷卡次数和学期峰值可用于参考客流，不能推出正在排队的人数。
-- 食堂查询使用的权限为 `net`、`fudan-uis` 和食堂来源 `https://my.fudan.edu.cn`。仅在点击「查询就餐指数」时发起只读请求，结果在内存中展示五分钟，退出账号清空。校方页面可能仅在用餐时段提供数据，未开放时不会用零值代替。已在原生 FduNav 上通过旧查询版验证实际午餐时段的响应，新标准包在隔离环境另行核验权限、请求和显示。解析参考[旦夕的公开接口实现](https://github.com/DanXi-Dev/DanXi/blob/b3d18e5b836f62c89ea9b63ef63a89e174bd8f9e/lib/repository/fdu/data_center_repository.dart)，只读取标量数组，不执行页面脚本。
+- 标准包为食堂查询声明 `net`、`fudan-uis` 和食堂来源 `https://my.fudan.edu.cn`。独立桌面版通过 API 2 的 `sessions.fetch` 向同一地址查询。仅在点击「查询就餐指数」时发起只读请求，结果在内存中展示五分钟，退出账号清空。校方页面可能仅在用餐时段提供数据，未开放时不会用零值代替。已在原生 FduNav 上通过旧查询版验证实际午餐时段的响应，新标准包在隔离环境另行核验权限、请求和显示。解析参考[旦夕的公开接口实现](https://github.com/DanXi-Dev/DanXi/blob/b3d18e5b836f62c89ea9b63ef63a89e174bd8f9e/lib/repository/fdu/data_center_repository.dart)，只读取标量数组，不执行页面脚本。
 
 ## 扩展兼容
 
-仅声明 views.app。普通插件管理、市场和安装入口在主题内。第三方独立页面按宿主发布的路由和区域挂载，拖动、最大化和还原时同步更新宿主页面位置，扩展自身的配色和输入不受主题覆盖。支持设置插槽的宿主直接挂载扩展设置，可切回内置面板。旧版宿主要在「原生插件管理」里切到相应分类。
+仅声明 views.app。普通插件管理、市场和安装入口在主题内。第三方独立页面按宿主发布的路由和区域挂载，拖动、最大化和还原时同步更新宿主页面位置，扩展自身的配色和输入不受主题覆盖。支持设置插槽的宿主直接挂载扩展设置。旧版宿主要在「原生插件管理」里切到相应分类。
 
-支持[通用外观参数](https://github.com/kgwdonkey/FduNav-Plugin-Codex/tree/main/integrations/appearance)的设置扩展和页面可沿用主题的深色面板、青色强调色、紧凑按钮和内边距。桌面端兼容 Codex 连接 v1.4.1，手机和平板需要支持移动宿主的 Codex 连接构建。进入 LLM 分类时默认显示已启用的扩展，点「使用内置面板」切换，离开后再次进入会恢复扩展。主动打开宿主原版设置时保留宿主自己的外观。
+支持[通用外观参数](https://github.com/kgwdonkey/FduNav-Plugin-Codex/tree/main/integrations/appearance)的设置扩展和页面可沿用主题的深色面板、青色强调色、紧凑按钮和内边距。桌面端兼容 Codex 连接 v1.4.1，手机和平板需要支持移动宿主的 Codex 连接构建。进入 LLM 分类时默认显示已启用的扩展。API 2 独立桌面版可点「使用内置面板」。API 1 标准包在新版桌面宿主上可用扩展自带的「原版 LLM 设置」切换，主题的「转到宿主设置」只打开该分类。主动打开宿主原版设置时保留宿主自己的外观。
 
-主程序和插件更新均由宿主检查。在「关于」点版本号旁的刷新图标进入原生「关于」，再点同一图标检查主程序更新。在「插件」点「检查更新」进入原生插件管理器，再点「检查更新」查看插件版本变动并确认是否安装。旧宿主若不能直达「关于」，请在原生窗口中选择该页。点「返回整窗界面」可回到主题。
+API 2 独立桌面版可以直接在主题内管理模型配置、检查更新和设置 GitHub 代理。使用新版桌面宿主源码构建的标准包会在 LLM 分类挂载原生设置，启用扩展时优先显示扩展。「关于」的刷新图标会打开原生「关于」，「插件」的刷新和代理设置会打开原生插件管理器，请在其中完成相应操作。旧宿主若不支持内嵌设置，可从原生管理器切换到对应分类。
 
 API 1 只允许插件控制自己的组件。点「在原生窗口管理」后可在宿主打开其他插件的组件。内置页面替换和原生操作覆盖同样由宿主负责。主题没有修改宿主、第三方插件代码或它们的存储。
 
@@ -125,10 +135,10 @@ API 1 只允许插件控制自己的组件。点「在原生窗口管理」后�
 
 ```sh
 git clone https://github.com/CPJiNan/FduNav-Desktop.git
-git -C FduNav-Desktop checkout --detach 77989e48b1f8528ceed8ff38eaa5c1243cdd0324
+git -C FduNav-Desktop checkout --detach a0cf5b9c84eb1496228cb07e8c796feef3606d0c
 npm --prefix FduNav-Desktop ci
 git clone https://github.com/CPJiNan/FduNav-Mobile.git
-git -C FduNav-Mobile checkout --detach d1ec727ed35f01b97be862e0afde36325f9e920d
+git -C FduNav-Mobile checkout --detach efbc89305cc4bf5734127f73ebae116809e43636
 npm --prefix FduNav-Mobile install --include=dev --no-package-lock
 # 将配套的 FduNav-Plugin-TNOUI 源码放在同级目录
 cd FduNav-Plugin-TNOUI
@@ -137,7 +147,22 @@ npm run package
 python scripts/dining.py
 ```
 
-`npm run package` 对统一版本进行类型检查和构建。生成地图预览图会用到桌面宿主依赖中的 `@napi-rs/canvas`，安装依赖时请保留可选依赖。最后一步只为历史下载链接复制同一安装包。要执行隔离窗口测试，先为同一份宿主源码运行 `npm run build`，再在本项目运行 `npm run test:electron`。测试旧宿主时，`FDU_TEST_HOST` 可指定其构建目录，`FDU_EXPECT_SETTINGS=no` 用于验证无设置插槽时的内置面板。
+`npm run build:desktop` 只使用桌面端源码，生成可从目录安装的 `dist-desktop`。再运行 `python scripts/package.py --desktop` 即可生成 `package-api2.zip`。`npm run package` 对统一版本进行类型检查和构建。生成地图预览图会用到桌面宿主依赖中的 `@napi-rs/canvas`，安装依赖时请保留可选依赖。最后一步只为历史下载链接复制同一安装包。要执行隔离窗口测试，先为同一份宿主源码运行 `npm run build`，再在本项目运行 `npm run test:electron`。测试旧宿主时，`FDU_TEST_HOST` 可指定其构建目录，`FDU_EXPECT_SETTINGS=no` 用于验证无设置插槽时的内置面板。
+
+在支持 API 2 的桌面宿主上，可分别验证两种安装方式。以下 PowerShell 命令使用临时用户目录和模拟校园数据。省略 `FDU_API_QA` 可运行更长的地图、课表与交互回归。
+
+```powershell
+npm run build:desktop
+npm run package
+$env:FDU_API_QA = 'yes'
+$env:FDU_TEST_DESKTOP = 'no'
+npm run test:electron
+$env:FDU_TEST_DESKTOP = 'yes'
+npm run test:electron
+Remove-Item Env:FDU_TEST_DESKTOP, Env:FDU_API_QA
+```
+
+设置 `FDU_INTERACTION_QA=yes`、清除 `FDU_API_QA` 后再运行 `npm run test:electron`，可专项测试登录入口、扩展与内置设置切换、菜单、失焦拖动、检索与图层焦点、保存结果返回前的任务重排、摘要慢响应等交互。按上文分别设置 `FDU_TEST_DESKTOP=no` 和 `yes` 测试两种包。测试后清除该环境变量以运行完整回归。
 
 移动端回归测试需要已构建的移动宿主和 Python Playwright。可用系统的 `chromium`，也可以通过 `CHROMIUM` 指定浏览器可执行文件。未安装浏览器时先运行 `python -m playwright install chromium`。
 
@@ -147,7 +172,7 @@ python -m pip install playwright
 npm run test:mobile
 ```
 
-测试在临时目录解压本地构建的 `package.zip`，启动移动端 Node 运行时，用 Chromium 的触摸事件驱动真实宿主页和插件。测试使用模拟账号、课表及通知，不提交真实登录。设置 `FDU_MOBILE_CAPTURE=1` 可保存示例截图到 `artifacts/mobile`。原生文件选择、分享、系统返回、软键盘及设备安全区仍需在 Android 和 iOS 真机验收。
+测试在临时目录解压本地构建的 `package.zip`，启动移动端 Node 运行时，用 Chromium 的触摸事件驱动真实宿主页和插件。测试使用模拟账号、课表及通知，不提交真实登录。设置 `FDU_MOBILE_CAPTURE=1` 可保存示例截图到 `artifacts/mobile`。另用模拟分享接口检查 JSON 导出完成、用户取消、手动复制、降级对话框关闭和内容清理。原生文件选择、分享、系统返回、软键盘及设备安全区仍需在 Android 和 iOS 真机验收。
 
 用相同模拟数据比较原生仪表盘和主题地图时，请先打包，再运行以下命令。脚本为每次测量启动独立的移动宿主和 Chromium，输出 JSON 记录。
 

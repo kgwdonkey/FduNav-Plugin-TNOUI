@@ -41,14 +41,15 @@ export function Topbar({
     const [max, setMax] = useState(false)
     const win = client.window
     useEffect(() => {
-        let live = true
+        let live = true, changed = false
         void win
             .isMaximized()
             .then((v) => {
-                if (live) setMax(v)
+                if (live && !changed) setMax(v)
             })
             .catch(() => {})
         const sub = win.onMaximizedChanged((v) => {
+            changed = true
             if (live) setMax(v)
         })
         return () => {
@@ -202,14 +203,7 @@ export function Topbar({
                 <div className="tn-flexspace" />
                 <div className="tn-right">
                     {user && !slot && (
-                        <SummaryQueuePanel
-                            username={user}
-                            onOpenNotice={async (r) => {
-                                const result = await window.notices!.getNotice(r)
-                                if (!result.ok) throw Error(result.error)
-                                nav.notice(result.data)
-                            }}
-                        />
+                        <SummaryQueuePanel username={user} onOpenNotice={nav.openSummary} />
                     )}
                     {user && (
                         <>

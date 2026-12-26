@@ -2,12 +2,25 @@ import offline from './shuttle-autumn.json' with { type: 'json' }
 import { siteTitles, siteIds, type Site } from './atlas.ts'
 import { stops, type Stop } from './stops.ts'
 
-export const schedulePage = 'https://www.xyfw.fudan.edu.cn/14/bf/c39309a464063/page.htm'
+export const term = {
+    title: '2026年秋季学期校车运行时刻表',
+    label: '2026 秋季',
+    url: 'https://www.xyfw.fudan.edu.cn/14/bf/c39309a464063/page.htm',
+    period: { start: '2026-09-19', end: '2027-01-09' },
+    weekdays: ['2026-09-20'],
+    holidays: [
+        ['2026-09-25', '2026-09-27'], ['2026-10-01', '2026-10-07'],
+        ['2026-10-10', '2026-10-10'], ['2027-01-01', '2027-01-03']
+    ],
+    handanMorningClosure: '2026-11-21'
+}
+export const schedulePage = term.url
 export const noticePage = 'https://www.xyfw.fudan.edu.cn/16531/list.htm'
 export type ServiceDay = 'weekday' | 'weekend'
 export type Choice = 'today' | 'tomorrow' | ServiceDay
-export type Timetable = Record<ServiceDay, Record<string, string>>
-export const bundled: Timetable = offline
+type Period = typeof term.period
+export type Timetable = Record<ServiceDay, Record<string, string>> & { period: Period }
+export const bundled: Timetable = { ...offline, period: term.period }
 export const dayNames = { today: '今天', tomorrow: '明天', weekday: '工作日', weekend: '双休日' }
 export type Clock = { date: string; minute: number }
 export function shanghai(now: Date): Clock {
@@ -20,36 +33,33 @@ export function shanghai(now: Date): Clock {
 export function asMinute(t: string) {
     return Number(t.slice(0, 2)) * 60 + Number(t.slice(-2))
 }
-export function dayFor(clock: Clock, choice: Choice) {
+export function dayFor(clock: Clock, choice: Choice, period = term.period) {
     const manual = choice === 'weekday' || choice === 'weekend'
     const date = new Date(clock.date + 'T00:00:00Z')
     if (choice === 'tomorrow') date.setUTCDate(date.getUTCDate() + 1)
     const iso = date.toISOString().slice(0, 10)
     const kind: ServiceDay = manual
         ? choice
-        : iso === '2026-09-20'
+        : term.weekdays.includes(iso)
           ? 'weekday'
           : [6, 0].includes(date.getUTCDay())
             ? 'weekend'
             : 'weekday'
-    const special =
-        (iso >= '2026-09-25' && iso <= '2026-09-27') ||
-        (iso >= '2026-10-01' && iso <= '2026-10-07') ||
-        iso === '2026-10-10' ||
-        (iso >= '2027-01-01' && iso <= '2027-01-03')
+    const special = term.holidays.some(([start, end]) => iso >= start && iso <= end)
+    const outside = iso < period.start || iso > period.end
     const warning = manual
         ? ''
-        : iso < '2026-09-19' || iso > '2027-01-09'
-          ? '日期超出本版校历范围，请核对最新校方公告。'
+        : outside
+          ? `该日期不在班表有效期（${period.start} 至 ${period.end}）内，可查公告或按常规班表参考。`
           : special
             ? '假期或调休日，请以校方专项通知为准。'
             : ''
-    return { kind, iso, warning, manual }
+    return { kind, iso, warning, manual, outside }
 }
 export function trips(table: Timetable, clock: Clock, choice: Choice, from: Site, to: Site) {
-    const day = dayFor(clock, choice)
+    const day = dayFor(clock, choice, table.period)
     const route = table[day.kind][from + '-' + to]
-    const suspended = !day.manual && day.iso === '2026-11-21' && (from === 'handan' || to === 'handan')
+    const suspended = !day.manual && day.iso === term.handanMorningClosure && (from === 'handan' || to === 'handan')
     const times =
         day.warning || !route ? [] : route.split(' ').filter((t) => !suspended || asMinute(t) >= 720)
     const next = day.manual
@@ -82,11 +92,32 @@ export function parseSourceLink(html: string) {
     if (urls.length !== 1 || !html.includes('校车时刻表')) throw Error('未找到校车时刻表')
     return new URL(urls[0][1], schedulePage).href
 }
+function dateLabel(year: string, month: string, day: string) {
+    const iso = year + '-' + month.padStart(2, '0') + '-' + day.padStart(2, '0')
+    const parsed = new Date(iso + 'T00:00:00Z')
+    if (!Number.isFinite(+parsed) || parsed.toISOString().slice(0, 10) !== iso) throw Error('班表生效日期无效')
+    return iso
+}
+
+export function schedulePeriod(html: string): Period {
+    const text = html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
+        .replace(/<[^>]*>/g, '').normalize('NFKC').replace(/(?:&nbsp;|\s)/gi, '')
+    if (!text.includes(term.title)) return term.period
+    const ranges = [...text.matchAll(/(?:执行日期|执行时间|有效期|运行日期|运行时间)(?:为)?[:]?自?(20\d\d)年(\d{1,2})月(\d{1,2})日(?:至|到|—|-)(20\d\d)年(\d{1,2})月(\d{1,2})日/g)]
+    if (!ranges.length) return term.period
+    if (ranges.length !== 1) throw Error('班表生效日期不明确')
+    const [, y1, m1, d1, y2, m2, d2] = ranges[0]
+    const start = dateLabel(y1, m1, d1), end = dateLabel(y2, m2, d2)
+    if (start > end || start > term.period.end || end < term.period.start ||
+        Date.parse(end) - Date.parse(start) > 183 * 86400000) throw Error('班表生效日期与学期不符')
+    return { start, end }
+}
+
 export type PdfItem = { str: string; transform: number[] }
-export function parsePages(pages: PdfItem[][]): Timetable {
+export function parsePages(pages: PdfItem[][], period = term.period): Timetable {
     // The arrow is the direction, each outer column is an independent departure.
     // Only accept this term's full layout. Never replace a valid list with a partial one.
-    const table: Timetable = { weekday: {}, weekend: {} }
+    const table: Timetable = { weekday: {}, weekend: {}, period }
     const lookup = (name: string) => siteIds.find((id) => siteTitles[id] === name)
     let a: Site | undefined,
         b: Site | undefined,
@@ -114,7 +145,7 @@ export function parsePages(pages: PdfItem[][]): Timetable {
                 .join('')
                 .normalize('NFKC')
                 .replace(/\s/g, '')
-            if (/^2026年秋季学期校车运行时刻表$/.test(text)) {
+            if (text === term.title) {
                 title = true
                 continue
             }

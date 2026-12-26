@@ -11,8 +11,9 @@ import type { Cameras } from './Map'
 import { HintLayer } from './Hint'
 import { useLayoutEffect, useState, useEffect, useCallback, useRef, useMemo, type ReactNode } from 'react'
 import type { PluginClient, PluginViewState } from './sdk'
-import type { PluginManifest, PluginServices, PluginRoute } from '@host/shared/plugins'
-import type { AccountState } from '@host/shared/accounts'
+import type { PluginServices, PluginRoute, PluginSettingLink } from '@host/shared/plugins'
+import { useSession } from './useSession'
+import { emptyPluginState, PluginRuntime } from '@host/renderer/src/plugins/runtime'
 import type { Notice } from '@host/shared/notices'
 import type { MailItem } from '@host/shared/mail'
 import type { CalendarView } from '@host/shared/calendar'
@@ -31,7 +32,7 @@ import { NoticesPage } from '@host/renderer/src/NoticesPage'
 import { MailboxPage } from '@host/renderer/src/MailboxPage'
 import { CalendarPage } from '@host/renderer/src/CalendarPage'
 import { TodosPage } from '@host/renderer/src/TodosPage'
-import { Settings, settingsTabs, tabAllowed, type SettingsTab, type SettingsRequirement } from './Settings'
+import { Settings, hostModelSettings, settingsTabs, tabAllowed, type SettingsTab } from './Settings'
 import { Topbar, FieldControls, type NavLink } from './Topbar'
 import { CampusMap, AreaPanel } from './Map'
 import { useCampusData, useClock } from './data'
@@ -43,94 +44,6 @@ import { Panel, Windows } from './Window'
 import type { Anchor } from './floating'
 import { TaskTree, Weekly } from './Plans'
 import { FrameSlot } from './FrameSlot'
-
-function useSession(api: PluginServices) {
-    const [account, change] = useState<AccountState | null>()
-    const [profileState, storeProfile] = useState<{ owner: AccountState; value: MessagePreferences | null }>()
-    const preferences = profileState?.owner === account ? profileState?.value : undefined
-    const profile = useCallback(
-        (p: MessagePreferences) => {
-            if (account) storeProfile({ owner: account, value: p })
-        },
-        [account]
-    )
-    const [failure, fail] = useState('')
-    const [retry, again] = useState(0)
-    const accountRequest = useRef(0)
-    const setAccount = useCallback((a: AccountState) => {
-        accountRequest.current++
-        storeProfile(undefined)
-        change(a)
-        fail('')
-    }, [])
-    useEffect(() => {
-        async function read() {
-            const n = ++accountRequest.current
-            const r = await api.accounts.getState()
-            if (n !== accountRequest.current) return
-            if (r.ok) {
-                change((prev) => {
-                    if (
-                        prev?.username === r.data.username &&
-                        prev.status === r.data.status &&
-                        prev.lastLogin === r.data.lastLogin
-                    )
-                        return prev
-                    return r.data
-                })
-                fail('')
-            } else {
-                change((prev) => prev ?? null)
-                fail(r.error)
-            }
-        }
-        void read()
-        window.addEventListener('focus', read)
-        return () => {
-            accountRequest.current++
-            window.removeEventListener('focus', read)
-        }
-    }, [api, retry])
-    useEffect(() => {
-        if (account?.status !== 'signed-in') {
-            storeProfile(undefined)
-            return
-        }
-        let active = true,
-            changed = false
-        storeProfile(undefined)
-        const off = api.messagePreferences.onChanged((p) => {
-            changed = true
-            if (active) profile(p)
-        })
-        void api.messagePreferences.get().then((r) => {
-            if (!active || changed) return
-            storeProfile({ owner: account, value: r.ok ? r.data : null })
-            if (!r.ok) fail(r.error)
-        })
-        return () => {
-            active = false
-            off()
-        }
-    }, [account, api, retry])
-    const loading = account === undefined || (account?.status === 'signed-in' && preferences === undefined)
-    const need: SettingsRequirement =
-        account?.status !== 'signed-in'
-            ? 'account'
-            : !validateRequiredMessagePreferences(preferences ?? null).ok
-              ? 'messages'
-              : null
-    return {
-        failure,
-        again: () => again((n) => n + 1),
-        account,
-        loading,
-        need,
-        user: need ? null : (account?.username ?? null),
-        setAccount,
-        profile
-    }
-}
 
 export function App({ client, services: api }: { client: PluginClient; services: PluginServices }) {
     const [state, setState] = useState<PluginViewState>(() => client.state)
@@ -164,19 +77,32 @@ export function App({ client, services: api }: { client: PluginClient; services:
     const deskScroll = useRef({ scroll: saved.scroll, folds: saved.folds })
     const [problem, report] = useState('')
     const [layerOpen, showLayers] = useState(false)
+    const [toolsOpen, setToolsOpen] = useState(false)
+    const [originalSetting, setOriginalSetting] = useState<PluginSettingLink>()
+    const restoreControl = useRef('')
+    const navigation = useRef(0)
     const layerControls = useMapLayers(client, report)
     const [initialNotice, setNotice] = useState<Notice | null>(null)
     const [initialMail, setMail] = useState<MailItem | null>(null)
     const [task, setTask] = useState<string>()
     const reopenPage = useRef<(() => void) | null>(null)
     const [calendarView, calendar] = useState<CalendarView>('week')
-    const [enabledViews, setViews] = useState(new Map<string, string>())
-    const [manifest, setManifest] = useState<PluginManifest>()
-    const [overrides, setOverrides] = useState<string[]>([])
-    const session = useSession(api)
+    const [runtime, setRuntime] = useState(() => new PluginRuntime(emptyPluginState))
+    const { manifest, enabledViews, overrides } = useMemo(() => {
+        const installed = runtime.state.installed
+        const enabledViews = new Map<string, string>()
+        for (const [route, spec] of runtime.views) {
+            if (spec.manifest.id !== client.pluginId) enabledViews.set(route, spec.manifest.name)
+        }
+        const overrides = installed.flatMap(p =>
+            p.enabled && !('error' in p && p.error) && p.manifest.id !== client.pluginId && p.manifest.apiVersion === 1
+                ? p.manifest.operations?.overrides ?? [] : [])
+        return { manifest: installed.find(p => p.manifest.id === client.pluginId)?.manifest, enabledViews, overrides }
+    }, [client, runtime])
+    const session = useSession(client)
     const { user, need } = session
     const now = useClock(),
-        data = useCampusData(user, now, client, manifest)
+        data = useCampusData(session, now, client, manifest)
     const onProfile = useCallback(
         (p: MessagePreferences) => {
             session.profile(p)
@@ -222,11 +148,13 @@ export function App({ client, services: api }: { client: PluginClient; services:
             : undefined
     const settings = route === 'settings' || (!activePlugin && route !== 'apps' && !session.loading && !!need)
     const setting = tabAllowed(tab, need) ? tab : (need ?? 'general')
-    const settingsSlot = !!(
-        settings &&
-        client.capabilities.settings &&
-        state.settings?.some((s) => s.route === 'settings.' + setting)
-    )
+    const settingLink = settings && client.capabilities.settings
+        ? state.settings?.find(link => link.route === 'settings.' + setting)
+        : undefined
+    const usingOriginal = originalSetting && originalSetting.route === settingLink?.route &&
+        originalSetting.pluginId === settingLink.pluginId
+    const settingsSlot = !!(settings && client.capabilities.settings &&
+        (hostModelSettings(setting) || (settingLink && !usingOriginal)))
     const slot = !!activePlugin || settingsSlot
     const withSidebar = hasAccess && home && !settings && !searchOpen && !selected && !hidden
 
@@ -345,6 +273,10 @@ export function App({ client, services: api }: { client: PluginClient; services:
     // The workspace has one visible surface. Route changes replace it. A
     // close always clears that surface, never unwinds an earlier route.
     function prepare(next: Page) {
+        navigation.current++
+        restoreControl.current = ''
+        setToolsOpen(false)
+        if (next !== 'settings') setOriginalSetting(undefined)
         cancelDismiss()
         saveCurrent.current()
         setSearch(false)
@@ -385,11 +317,20 @@ export function App({ client, services: api }: { client: PluginClient; services:
             if (panel.isConnected) clearWindow()
         }
     }
+    useLayoutEffect(() => {
+        if (searchOpen || layerOpen || !restoreControl.current) return
+        const control = document.querySelector<HTMLElement>(restoreControl.current)
+        restoreControl.current = ''
+        control?.focus({ preventScroll: true })
+    }, [searchOpen, layerOpen])
     function showMapLayers(active: boolean) {
         if (active) {
             clearWindow()
             setLabels(true)
-        } else if (layerOpen) expand(false)
+        } else if (layerOpen) {
+            restoreControl.current = '.tn-layer-tool'
+            expand(false)
+        }
         showLayers(active)
     }
     function search(value: boolean) {
@@ -398,7 +339,10 @@ export function App({ client, services: api }: { client: PluginClient; services:
             setSearch(true)
         } else {
             setSearch(false)
-            if (searchOpen) expand(false)
+            if (searchOpen) {
+                restoreControl.current = 'button[aria-label="检索地点"]'
+                expand(false)
+            }
         }
     }
     function toggle(next: Page) {
@@ -417,6 +361,7 @@ export function App({ client, services: api }: { client: PluginClient; services:
         go(next)
     }
     function go(next: Page, external = false) {
+        if (next === 'settings' && need) return openSettings(need)
         if (next === 'profile' && (route === 'profile' || (withSidebar && layout === 'overview'))) {
             dismiss()
             return
@@ -436,6 +381,7 @@ export function App({ client, services: api }: { client: PluginClient; services:
     }
     function openSettings(id: SettingsTab) {
         prepare('settings')
+        if (id !== setting) setOriginalSetting(undefined)
         report('')
         toTab(tabAllowed(id, need) ? id : (need ?? 'account'))
         page('settings')
@@ -464,11 +410,21 @@ export function App({ client, services: api }: { client: PluginClient; services:
         toggle,
         layout: homeLayout,
         locate,
+        openSummary: async (ref) => {
+            const token = ++navigation.current
+            const queue = document.getElementById('summary-queue-panel')
+            const result = await api.notices.getNotice(ref)
+            if (token !== navigation.current || !queue?.isConnected || !session.isCurrent()) return
+            if (!result.ok) throw Error(result.error)
+            nav.notice(result.data)
+        },
         notice: (n) => {
+            if (!session.isCurrent()) return
             go('notices')
             setNotice(n)
         },
         mail: (m) => {
+            if (!session.isCurrent()) return
             go('mail')
             setMail(m)
         },
@@ -546,7 +502,7 @@ export function App({ client, services: api }: { client: PluginClient; services:
             if (route.startsWith('plugin.') && !route.includes('/')) navigate(route, pluginId)
         })
         const unsub = client.pages.onNavigate((route) => navigate(route))
-        client.ready()
+        client.ready?.()
         void client.storage
             .get('layout')
             .then((v) => {
@@ -561,17 +517,7 @@ export function App({ client, services: api }: { client: PluginClient; services:
         void loadSidebarItems()
         void api.plugins.get().then((r) => {
             if (!live || !r.ok) return
-            setManifest(r.data.installed.find((p) => p.manifest.id === client.pluginId)?.manifest)
-            const views = new Map<string, string>(),
-                operations: string[] = []
-            for (const p of r.data.installed) {
-                if (!p.enabled || p.manifest.id === client.pluginId) continue
-                for (const id of Object.keys(p.manifest.views ?? {}))
-                    if (id !== 'app') views.set(id, p.manifest.name)
-                operations.push(...(p.manifest.operations?.overrides ?? []))
-            }
-            setViews(views)
-            setOverrides(operations)
+            setRuntime(new PluginRuntime(r.data))
         })
         return () => {
             live = false
@@ -643,9 +589,13 @@ export function App({ client, services: api }: { client: PluginClient; services:
                 e.target instanceof Element &&
                 e.target.closest('input,textarea,select,[contenteditable=true],[role=textbox]')
             if (e.key === 'Escape') {
-                if (layerOpen) showMapLayers(false)
+                if (editing && e.target instanceof HTMLElement) {
+                    e.preventDefault()
+                    e.target.blur()
+                } else if (toolsOpen) setToolsOpen(false)
+                else if (layerOpen) showMapLayers(false)
                 else if (searchOpen) search(false)
-                else if (editing && e.target instanceof HTMLElement) e.target.blur()
+                else if (need && settings && setting !== need) openSettings(need)
                 else if (!need || !settings) dismiss()
                 return
             }
@@ -714,6 +664,8 @@ export function App({ client, services: api }: { client: PluginClient; services:
         layerControls,
         layerOpen,
         showMapLayers,
+        toolsOpen,
+        setToolsOpen,
         searchOpen,
         search,
         // Allow wheel and pan on any uncovered part of the map. The panels
@@ -724,8 +676,10 @@ export function App({ client, services: api }: { client: PluginClient; services:
         showPlace: home
     }
     function openManager() {
-        if (settings && setting === 'plugins' && !need) dismiss()
-        else openSettings('plugins')
+        if (settings && setting === 'plugins') {
+            if (need) openSettings(need)
+            else dismiss()
+        } else openSettings('plugins')
     }
     const returnHome = () => go('dashboard')
     const active = activePlugin ? route : settings ? 'settings' : route
@@ -752,6 +706,11 @@ export function App({ client, services: api }: { client: PluginClient; services:
                 <Settings
                     client={client}
                     state={state}
+                    runtime={runtime}
+                    link={settingLink}
+                    mounted={settingsSlot}
+                    isCurrent={user ? session.isCurrent : undefined}
+                    onOriginal={() => setOriginalSetting(settingsSlot ? settingLink : undefined)}
                     tab={setting}
                     onTab={openSettings}
                     account={session.account ?? null}
@@ -844,7 +803,8 @@ export function App({ client, services: api }: { client: PluginClient; services:
                     <div
                         className={'tn-app' + (slot ? ' with-slot' : '') + (roomy ? ' tn-expanded' : '')}
                         data-layout={layout}
-                        inert={boot}
+                        inert={boot || session.suspended}
+                        style={session.suspended ? { visibility: 'hidden' } : undefined}
                     >
                         <CampusMap {...mapProps} />
                         {!slot && !mobile && <HintLayer />}

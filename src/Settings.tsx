@@ -1,13 +1,13 @@
 // Settings categories and built-in panels adapted from JackeryTU/FduNav-Plugin-BlueArchive (AGPL-3.0).
 import { mobile } from './mobile'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { PluginClient, PluginViewState, PluginSettingRoute } from './sdk'
 import { Manager } from './Manager'
 import { FrameSlot } from './FrameSlot'
 import type { ComponentType, KeyboardEvent, ReactNode } from 'react'
 import type { AccountState } from '@host/shared/accounts'
 import type { MessagePreferences } from '@host/shared/message-preferences'
-import { type BuiltinSetting, pluginApiVersion, type PluginPageLink } from '@host/shared/plugins'
+import type { BuiltinSetting, PluginSettingLink } from '@host/shared/plugins'
 import { AboutPanel as BuiltinAboutPanel } from '@host/renderer/src/AboutPanel'
 import { AccountPanel } from '@host/renderer/src/AccountPanel'
 import { DailySettingsPanel } from '@host/renderer/src/DailyReportPage'
@@ -18,7 +18,7 @@ import { MailPanel } from '@host/renderer/src/MailPanel'
 import { MessagePreferencesPanel } from '@host/renderer/src/MessagePreferencesPanel'
 import { NotificationSettingsPanel } from '@host/renderer/src/NotificationSettingsPanel'
 
-import { emptyPluginState, PluginRuntime } from '@host/renderer/src/plugins/runtime'
+import type { PluginRuntime } from '@host/renderer/src/plugins/runtime'
 import { ResearchPanel } from '@host/renderer/src/ResearchPanel'
 import { SourcesPanel } from '@host/renderer/src/SourcesPanel'
 
@@ -44,33 +44,18 @@ export function tabAllowed(tab: SettingsTab, required: SettingsRequirement) {
     return !required || tab === required || tab === 'account' || tab === 'plugins' || tab === 'about'
 }
 
-function sidebarRuntime(pluginPages: readonly PluginPageLink[]) {
-    const runtime = new PluginRuntime(emptyPluginState)
-    for (const page of pluginPages) {
-        runtime.pages.set(page.route, {
-            manifest: {
-                apiVersion: pluginApiVersion,
-                id: page.pluginId,
-                name: page.pluginName,
-                version: '',
-                permissions: []
-            },
-            surface: page.route,
-            entry: '',
-            title: page.title,
-            icon: page.icon
-        })
-    }
-    return runtime
-}
-
-function GeneralSettingsPanel({ pluginPages }: { pluginPages: readonly PluginPageLink[] }) {
-    return <GeneralPanel runtime={sidebarRuntime(pluginPages)} />
+export function hostModelSettings(tab: SettingsTab) {
+    return tab === 'llm' && import.meta.env.TN_LEGACY_DESKTOP === 'true'
 }
 
 export function Settings({
     client,
     state,
+    runtime,
+    link,
+    mounted,
+    isCurrent,
+    onOriginal,
     tab,
     onTab,
     account,
@@ -84,6 +69,11 @@ export function Settings({
 }: {
     client: PluginClient
     state: PluginViewState
+    runtime: PluginRuntime
+    link?: PluginSettingLink
+    mounted: boolean
+    isCurrent?: () => boolean
+    onOriginal: () => void
     tab: SettingsTab
     onTab: (id: SettingsTab) => void
     account: AccountState | null
@@ -95,12 +85,8 @@ export function Settings({
     onManagerTab: (tab: 'local' | 'market') => void
     openManager: () => void
 }) {
-    const [original, setOriginal] = useState('')
     const [failure, fail] = useState('')
-    const pages = state.pages ?? []
-    const runtime = useMemo(() => sidebarRuntime(pages), [state.pages])
     const route = `settings.${tab}` as PluginSettingRoute
-    const link = client.capabilities.settings ? state.settings?.find((e) => e.route === route) : undefined
     const owner = enabledViews.get(route)
     const label = settingsTabs.find((t) => t.id === tab)?.label
     function openHostSettings(target: PluginSettingRoute) {
@@ -119,7 +105,11 @@ export function Settings({
             <MessagePreferencesPanel requiredProfile={account?.status === 'signed-in'} onChange={onProfile} />
         ),
         sources: <SourcesPanel active />,
-        llm: <LlmPanel active />,
+        llm: hostModelSettings(tab) ? (
+            <button type="button" className="secondary-button" onClick={openManager}>
+                在原生窗口管理模型
+            </button>
+        ) : <LlmPanel active />,
         research: <ResearchPanel active />,
         mail: <MailPanel active campusUsername={account?.username ?? undefined} />,
         plugins: (
@@ -149,9 +139,8 @@ export function Settings({
         onTab(next.id)
         document.getElementById('tab-' + next.id)?.focus()
     }
-    const mounted = !!link && original !== route
+    const nativeModel = hostModelSettings(tab)
     useEffect(() => {
-        setOriginal('')
         fail('')
     }, [route, link?.pluginId])
     useEffect(() => {
@@ -203,14 +192,16 @@ export function Settings({
                 {link && (
                     <div className="extension-hint">
                         <span>{link.pluginName}</span>
-                        <button
-                            className="secondary-button"
-                            onClick={() => setOriginal(mounted ? route : '')}
-                        >
-                            {mounted ? '使用内置面板' : '返回扩展'}
-                        </button>
+                        {!nativeModel && (
+                            <button
+                                className="secondary-button"
+                                onClick={onOriginal}
+                            >
+                                {mounted ? '使用内置面板' : '返回扩展'}
+                            </button>
+                        )}
                         <button className="secondary-button" onClick={() => openHostSettings(route)}>
-                            在宿主打开
+                            {nativeModel ? '转到宿主设置' : '在宿主打开'}
                         </button>
                     </div>
                 )}
@@ -236,7 +227,7 @@ export function Settings({
                     </div>
                 )}
                 {mounted ? (
-                    <FrameSlot client={client} route={route} kind="settings"
+                    <FrameSlot client={client} route={route} kind="settings" isCurrent={isCurrent}
                         onHost={() => openHostSettings(route)} />
                 ) : (
                     panels[tab]

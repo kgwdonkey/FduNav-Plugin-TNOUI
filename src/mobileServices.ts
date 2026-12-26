@@ -1,6 +1,7 @@
 // The stock mobile components import the main WebView's private preload.
 // Plugin frames only have the SDK and browser APIs. Keep this list explicit.
-import { connection } from './connection'
+import { connection } from '@theme/connection'
+import { exportJson } from './mobileExport'
 
 export const argv: string[] = []
 
@@ -23,43 +24,6 @@ function copy(text: string) {
     }
 }
 
-async function exportJson({ filename, value }: { filename: string; value: unknown }) {
-    const json = JSON.stringify(value, null, 2)
-    const files = [new File([json], filename, { type: 'application/json' })]
-    try {
-        if (navigator.canShare?.({ files })) {
-            await navigator.share({ files })
-            return
-        }
-    } catch (error) {
-        if (error instanceof DOMException && error.name === 'AbortError') return
-    }
-    // WebViews may disable downloads and Web Share for sandboxed frames.
-    const dialog = document.createElement('dialog')
-    dialog.className = 'tn-export'
-    dialog.setAttribute('aria-label', filename)
-    const field = document.createElement('textarea')
-    field.readOnly = true
-    field.value = json
-    field.setAttribute('aria-label', 'JSON 内容')
-    const button = document.createElement('button')
-    button.textContent = '复制 JSON'
-    button.onclick = () => {
-        if (copy(json)) button.textContent = '已复制'
-        else {
-            field.select()
-            button.textContent = '请长按复制'
-        }
-    }
-    const close = document.createElement('button')
-    close.textContent = '关闭'
-    close.onclick = () => dialog.close()
-    dialog.onclose = () => dialog.remove()
-    dialog.append(filename, field, button, close)
-    document.body.append(dialog)
-    dialog.showModal()
-}
-
 export const ipcRenderer = {
     async invoke(channel: string, input?: unknown) {
         switch (channel) {
@@ -71,8 +35,7 @@ export const ipcRenderer = {
             case 'mobile:clipboard':
                 return { ok: typeof input === 'string' && copy(input) }
             case 'mobile:export':
-                await exportJson(input as Parameters<typeof exportJson>[0])
-                return { ok: true }
+                return exportJson(input as Parameters<typeof exportJson>[0])
             default:
                 throw new Error('插件不支持此操作。')
         }

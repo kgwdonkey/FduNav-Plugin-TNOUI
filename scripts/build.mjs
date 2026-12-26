@@ -1,84 +1,32 @@
 import { resolve } from 'node:path'
+import { rendererViews } from './renderer.mjs'
 import { createRequire } from 'node:module'
 import { copyFile, readFile, writeFile, mkdir, rm } from 'node:fs/promises'
-import { root, host as desktop, mobileHost, checkMobileHost, vite } from './host.mjs'
+import { root, host as desktop, mobileHost, checkMobileHost, vite, desktopOnly, supportsV2 } from './host.mjs'
 const { build } = await vite()
-checkMobileHost()
+if (!desktopOnly) checkMobileHost()
+const output = resolve(root, desktopOnly ? 'dist-desktop' : 'dist')
 
 // Keep a single copy of the atlas, media and docs. The two renderers have
 // different controls, touch support and styles, and share no live runtime.
 async function bundle(host, platform) {
     const mobile = platform === 'mobile'
+    const legacyDesktop = !mobile && !desktopOnly && supportsV2
     await build({
         root,
         base: './',
-        define: { 'import.meta.env.TN_MOBILE': JSON.stringify(String(mobile)) },
+        define: {
+            'import.meta.env.TN_MOBILE': JSON.stringify(String(mobile)),
+            'import.meta.env.TN_LEGACY_DESKTOP': JSON.stringify(String(legacyDesktop))
+        },
         configFile: false,
-        plugins: [
-            {
-                // Only adjust the bundled host UI. The public app-frame bridge cannot invoke
-                // other owners' widgets. Never alter installed extensions or their frames.
-                name: 'theme-host-panel',
-                enforce: 'pre',
-                transform(source, id) {
-                    const file = id.replaceAll('\\', '/')
-                    if (file.includes('/src/preload/'))
-                        throw new Error('Host preloads cannot run in the plugin frame')
-                    if (file.endsWith('/renderer/src/NoticesPage.tsx')) {
-                        const heading = '{selected.title}</h1>'
-                        if (source.includes(heading))
-                            return (
-                                "import {NoticeTitle} from './NoticeBody'\n" +
-                                source.replace(heading, '<NoticeTitle title={selected.title}/></h1>')
-                            )
-                        return
-                    }
-                    if (file.endsWith('/renderer/src/AboutPanel.tsx')) {
-                        const action = 'onClick={() => void check()}'
-                        if (!source.includes('function AboutPanel()') || !source.includes(action) ||
-                            !source.includes('{updates && <button'))
-                            throw new Error('Check the bundled host About panel before upgrading FduNav')
-                        return source
-                            .replace('function AboutPanel()', 'function AboutPanel({openHost})')
-                            .replace('{updates && <button', '{(updates || openHost) && <button')
-                            .replace(action, 'onClick={updates ? () => void check() : openHost}')
-                    }
-                    if (!file.endsWith('/renderer/src/plugins/PluginPanel.tsx')) return
-                    const openManager =
-                        'event => { event.currentTarget.dispatchEvent(new CustomEvent("tn-native-manager", {bubbles:true})) }'
-                    const adapted = source
-                        .replace(
-                            /onClick=\{\(\) => \{\s*openWidget\(manifest\.id, widget\.id\)\s*\}\}/,
-                            'onClick={' + openManager + '}'
-                        )
-                        .replace('>打开{widget.title}', '>在原生窗口管理「{widget.title}」')
-                        .replace(
-                            /useEffect\(\(\) => \{\s*void loadMarket\(true\)\s*\}, \[\]\)/,
-                            `const [marketRequested, requestMarket] = useState(false)
-                            useEffect(() => {
-                                if (tab !== 'market' || marketRequested) return
-                                requestMarket(true)
-                                void loadMarket(true)
-                            }, [tab, marketRequested])`
-                        )
-                        .replace(
-                            /disabled=\{blocked \|\| !updateApi \|\| (!installedReady [^}]+)\}\s+onClick=\{checkUpdates\}/,
-                            `disabled={blocked || $1} title={updateApi ? undefined : '在宿主检查更新'} onClick={updateApi ? checkUpdates : ${openManager}}`
-                        )
-                        .replace('window.location.reload()', '/* the host reloads on application changes */')
-                    if (!adapted.includes('onClick={' + openManager + '}'))
-                        throw new Error('Check the bundled host widget action before upgrading FduNav')
-                    if (source.includes('window.pluginUpdates') && !adapted.includes('在宿主检查更新'))
-                        throw new Error('Check the bundled host update action before upgrading FduNav')
-                    return adapted
-                }
-            }
-        ],
+        plugins: [rendererViews({ mobile, legacyDesktop, desktopOnly })],
         resolve: {
             alias: {
                 '../../preload/mobile': resolve(root, 'src/mobileServices.ts'),
                 'pdfjs-dist': resolve(host, 'node_modules/pdfjs-dist'),
                 '@host': resolve(host, 'src'),
+                '@theme/connection': resolve(root, desktopOnly ? 'src/desktop.ts' : 'src/connection.ts'),
                 // Use the theme's explicit-query card in the bundled stock dashboard, too.
                 './CampusCardWidget': resolve(root, 'src/Card.tsx'),
                 // Preserve the upstream body renderer, including image loading and table scrolling.
@@ -88,6 +36,7 @@ async function bundle(host, platform) {
             }
         },
         build: {
+            outDir: output,
             target: mobile ? ['chrome110', 'safari16.4'] : 'chrome140',
             cssTarget: mobile ? ['chrome110', 'safari16.4'] : 'chrome140',
             license: { fileName: mobile ? 'THIRD_PARTY_MOBILE.md' : 'THIRD_PARTY.md' },
@@ -109,17 +58,17 @@ async function bundle(host, platform) {
     })
 }
 await bundle(desktop, 'desktop')
-await bundle(mobileHost, 'mobile')
-await copyFile(resolve(root, 'index.html'), resolve(root, 'dist/index.html'))
+if (!desktopOnly) await bundle(mobileHost, 'mobile')
+await copyFile(resolve(root, 'index.html'), resolve(output, 'index.html'))
 // Only the new atlas tiles are needed at runtime. Retain the legacy plate in source.
-await rm(resolve(root, 'dist/media/detail.jpg'), { force: true })
-await mkdir(resolve(root, 'dist/docs'), { recursive: true })
+await rm(resolve(output, 'media/detail.jpg'), { force: true })
+await mkdir(resolve(output, 'docs'), { recursive: true })
 // A fallback under the detail tiles should not require a second
 // full-size map decode. Use the same Skia dependency as scripts/atlas.cjs.
 const { createCanvas, loadImage } = createRequire(resolve(desktop, 'package.json'))('@napi-rs/canvas')
 for (const campus of ['handan', 'jiangwan', 'fenglin', 'zhangjiang']) {
     for (const projection of ['plan', 'air']) {
-        const stem = resolve(root, 'dist/atlas', campus + '-' + projection)
+        const stem = resolve(output, 'atlas', campus + '-' + projection)
         const preview = createCanvas(1152, 1056)
         const ctx = preview.getContext('2d')
         ctx.imageSmoothingQuality = 'high'
@@ -127,12 +76,20 @@ for (const campus of ['handan', 'jiangwan', 'fenglin', 'zhangjiang']) {
         await writeFile(stem + '-preview.webp', preview.toBuffer('image/webp', 78))
     }
     const file = campus + '.md'
-    await copyFile(resolve(root, 'docs', file), resolve(root, 'dist/docs', file))
+    await copyFile(resolve(root, 'docs', file), resolve(output, 'docs', file))
 }
-for (const file of ['plugin.json', 'README.md', 'LICENSE']) {
-    await copyFile(resolve(root, file), resolve(root, 'dist', file))
+if (desktopOnly) {
+    const {desktopVersion: version} = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
+    const { id, name, description, views } = JSON.parse(await readFile(resolve(root, 'plugin.json'), 'utf8'))
+    const manifest = { apiVersion: 2, id, name, version, description: description.replace('桌面端和移动端', '桌面端（API 2）'), views }
+    await writeFile(resolve(output, 'plugin.json'), JSON.stringify(manifest, null, 2) + '\n')
+} else {
+    await copyFile(resolve(root, 'plugin.json'), resolve(output, 'plugin.json'))
+}
+for (const file of ['README.md', 'LICENSE']) {
+    await copyFile(resolve(root, file), resolve(output, file))
 }
 await writeFile(
-    resolve(root, 'dist', '开屏素材说明.md'),
+    resolve(output, '开屏素材说明.md'),
     (await readFile(resolve(root, '开屏素材说明.md'), 'utf8')).replaceAll('(public/media/', '(media/')
 )

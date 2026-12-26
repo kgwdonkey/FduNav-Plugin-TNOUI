@@ -85,6 +85,10 @@ export function Panel({
             node.dispatchEvent(new Event('tn-panel-move'))
         }
         function arrange() {
+            if (!root.clientWidth || !root.clientHeight) {
+                finish()
+                return
+            }
             measure()
             const pad = area.width < 600 ? 6 : 12
             const start = panelAnchor(
@@ -144,7 +148,7 @@ export function Panel({
             }
         }
         function blur() {
-            if (drag && !bar.hasPointerCapture(drag.id)) finish()
+            finish()
         }
         arrange()
         const observer = new ResizeObserver(arrange)
@@ -158,6 +162,7 @@ export function Panel({
         bar.addEventListener('lostpointercapture', finish)
         bar.addEventListener('dblclick', dbl)
         window.addEventListener('blur', blur)
+        document.addEventListener('visibilitychange', blur)
         window.addEventListener('resize', reset)
         return () => {
             finish()
@@ -169,6 +174,7 @@ export function Panel({
             bar.removeEventListener('lostpointercapture', finish)
             bar.removeEventListener('dblclick', dbl)
             window.removeEventListener('blur', blur)
+            document.removeEventListener('visibilitychange', blur)
             window.removeEventListener('resize', reset)
         }
     }, [id, size, full, change, positions])

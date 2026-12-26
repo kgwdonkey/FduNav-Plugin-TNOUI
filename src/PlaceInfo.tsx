@@ -1,3 +1,4 @@
+import { host } from './services'
 import { stopByName } from './stops'
 import { stopStatus } from './shuttle'
 import { byName } from './model'
@@ -35,7 +36,7 @@ export function PlaceInfo({ name, data: d, nav }: { name: string; data: CampusDa
     const tracked = halls.includes(name)
     const diningPage = async () => {
         error('')
-        const r = await window.plugins!.openLink(portal).catch(() => null)
+        const r = await host.plugins.openLink(portal).catch(() => null)
         if (!r?.ok) error('打开失败，请在复旦信息门户查看就餐指数。')
     }
     const point = byName.get(name)

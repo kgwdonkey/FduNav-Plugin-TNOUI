@@ -1,4 +1,4 @@
-import { connectPlugin } from '../src/sdk'
+import { connectPlugin } from '@host/plugin-sdk'
 void connectPlugin().then(async (sdk) => {
     sdk.ready()
     const id = sdk.pluginId

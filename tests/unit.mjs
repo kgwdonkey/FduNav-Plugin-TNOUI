@@ -11,7 +11,44 @@ import {
     pluginTarget,
     deadline
 } from '../src/model.ts'
+import { installServices } from '../src/services.ts'
 const root = join(import.meta.dirname, '..')
+test('both renderers share only in-flight reads and normalize timetable results', async () => {
+    const course = { id: 'a', lessonId: '1', weekday: 1, startUnit: 1, endUnit: 2, name: '数学', teachers: [], weeks: [1] }
+    const table = { courses: [{ ...course, room: 'A' }, { ...course, room: 'B' }] }
+    const error = { ok: false, error: 'offline' }
+    for (const version of [1, 2]) {
+        const reads = []
+        globalThis.window = {}
+        try {
+            const services = installServices({
+                timetable: {
+                    cached: async () => ({ ok: true, data: null }),
+                    get: async () => ({ ok: true, data: table }),
+                    setStartDate: async () => error
+                },
+                library: { crowding: async refresh => reads.push(refresh) },
+                weather: { forecast: async () => error }
+            }, version)
+            assert.equal(version === 1 ? window.library : window.fdunav.host.library, services.library)
+            assert.equal(window.fdunav?.request, undefined)
+            assert.deepEqual(await services.timetable.cached(), { ok: true, data: null })
+            const result = await services.timetable.get()
+            assert.equal(result.data.courses[0].room, 'A / B')
+            assert.equal(table.courses.length, 2)
+            assert.equal(await services.timetable.setStartDate('2026-09-01'), error)
+            const { crowding } = services.library
+            const first = crowding()
+            assert.equal(crowding(false), first)
+            await crowding(true)
+            await first
+            await crowding(false)
+            assert.deepEqual(reads, [undefined, true, false])
+        } finally {
+            delete globalThis.window
+        }
+    }
+})
 test('only declared app view, no page or service override ownership', () => {
     const p = JSON.parse(readFileSync(join(root, 'plugin.json')))
     assert.deepEqual(p.views, { app: 'index.html' })
@@ -39,6 +76,9 @@ test('same page id resolves to the sender, never a guessed provider', () => {
     for (const x of links) assert.equal(pluginTarget('plugin.index', links, x.pluginId), x.route)
     assert.equal(pluginTarget('plugin.index', links), undefined)
     assert.equal(pluginTarget(links[1].route, links), links[1].route)
+    assert.equal(pluginTarget(links[1].route + '/thread/1?view=full', links), links[1].route)
+    assert.equal(pluginTarget(links[1].route + '?tab=recent', links), links[1].route)
+    assert.equal(pluginTarget(links[1].route + '2', links), undefined)
     for (const x of ['page.index', 'plugin.fake/index', 'plugin.unknown', 'plugin.index/..'])
         assert.equal(pluginTarget(x, links, 'unit.world'), undefined)
 })

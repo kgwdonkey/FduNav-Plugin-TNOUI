@@ -52,8 +52,9 @@ const run = spawnSync(
 )
 const log = join(artifacts, 'results.txt')
 if (existsSync(log)) console.log(readFileSync(log, 'utf8'))
-if (run.error) throw run.error
-if (run.status !== 0 || !existsSync(join(temp, 'passed')))
-    throw new Error('Electron integration checks did not complete')
+const passed = existsSync(join(temp, 'passed'))
 if (realpathSync(temp) === temp && temp.startsWith(join(realpathSync(tmpdir()), 'tnoui-test-')))
     rmSync(temp, { recursive: true, force: true, maxRetries: 4 })
+if (run.error) throw run.error
+if (run.status !== 0 || !passed)
+    throw new Error('Electron integration checks did not complete')

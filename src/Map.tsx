@@ -79,6 +79,8 @@ interface MapProps extends BoardProps {
     covered: boolean
     showPlace: boolean
     showTools: boolean
+    toolsOpen: boolean
+    setToolsOpen: (value: boolean) => void
     focusId: number
     cameras: Cameras
     save: (mode: keyof Cameras, c: Camera) => void
@@ -271,10 +273,10 @@ export function CampusMap(props: MapProps) {
         touch: boolean
         second?: { id: number; last: XY; from: [XY, XY]; camera: Camera }
     } | null>(null)
-    const [more, setMore] = useState(false)
+    const { toolsOpen: more, setToolsOpen: setMore } = props
     useEffect(() => {
         if (props.covered || !props.showTools || selected || !open) setMore(false)
-    }, [props.covered, props.showTools, selected, open])
+    }, [props.covered, props.showTools, selected, open, setMore])
     const blocked = useRef(false)
     const live = useRef(camera),
         goal = useRef(camera.zoom),

@@ -110,7 +110,7 @@ export function Directory({
                     ))}
                 </div>
             )}
-            {!!overrides.length && <p>宿主有服务替换，使用这些功能请进入原生窗口。{overrides.join('、')}</p>}
+            {!!overrides.length && <p>已声明的服务替换由宿主调度。{overrides.join('、')}</p>}
             <footer>示意图 © OpenStreetMap contributors　·　行政边界参考 DataV　·　地图仅供参考</footer>
         </div>
     )

@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { dateAfter, courseStartTimes, currentWeek } from '@host/shared/timetable'
 import { calendarOccurrences, asDate, timeLabel } from '@host/shared/calendar'
 import { destinations, deadline, titleIcon } from './model'
@@ -315,27 +315,32 @@ export function TaskTree({ data: d, nav, initial }: { initial?: string } & Board
     const [error, fail] = useState('')
     const shown = d.todos.filter((a) => a.title.toLowerCase().includes(query.toLowerCase().trim()))
     const current = shown.find((a) => a.id === key) ?? shown[0]
+    const pending = useRef<{ id: string } | null>(null)
+    useLayoutEffect(() => {
+        pending.current = null
+        working(false)
+        fail('')
+        return () => { pending.current = null }
+    }, [current?.id])
     async function mark() {
-        if (!current || current.elearning || busy) return
+        if (!current || current.elearning || pending.current || d.errors.todos) return
+        const request = { id: current.id }
+        pending.current = request
+        pick(request.id)
+        const valid = () => pending.current === request
         working(true)
         fail('')
         try {
-            const { id, title, notes, dueDate, dueTime, reminderMinutes } = current
-            const result = await window.todos!.save({
-                id,
-                title,
-                notes,
-                dueDate,
-                dueTime,
-                reminderMinutes,
-                completed: !current.completed
-            })
+            const result = await d.toggleTask(current, valid)
+            if (!valid()) return
             if (!result.ok) fail(result.error)
-            else pick(current.id)
         } catch {
-            fail('保存失败，请重试。')
+            if (valid()) fail('保存失败，请重试。')
         } finally {
-            working(false)
+            if (valid()) {
+                pending.current = null
+                working(false)
+            }
         }
     }
     return (
@@ -431,12 +436,12 @@ export function TaskTree({ data: d, nav, initial }: { initial?: string } & Board
                         {current.elearning ? (
                             <button onClick={() => nav.go('todos')}>打开待办查看课程作业</button>
                         ) : (
-                            <button onClick={() => void mark()} disabled={busy}>
+                            <button onClick={() => void mark()} disabled={busy || !!d.errors.todos}>
                                 <Icon name="check" />
                                 {current.completed ? '恢复待办' : '标为已完成'}
                             </button>
                         )}
-                        {error && <p role="alert">{error}</p>}
+                        {(d.errors.todos || error) && <p role="alert">{d.errors.todos || error}</p>}
                         <button onClick={() => nav.toggle('chat')}>发起聊天</button>
                     </>
                 ) : (

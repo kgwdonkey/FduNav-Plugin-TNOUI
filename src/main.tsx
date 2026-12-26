@@ -1,7 +1,8 @@
 import { Component, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { PluginClient } from './sdk'
-import { connection } from './connection'
+import { connection } from '@theme/connection'
+import { pluginApiVersion } from '@host/shared/plugins'
 import { installServices } from './services'
 import { bindForms } from './forms'
 import { PluginReadmes } from '@host/renderer/src/plugins/PluginReadme'
@@ -48,11 +49,16 @@ class Recovery extends Component<{ client: PluginClient; children: ReactNode }, 
 async function start() {
     const client = await connection
     if (mobile) document.documentElement.classList.add('tn-mobile')
-    const services = installServices(client)
+    const services = installServices(client.host, pluginApiVersion)
     bindForms()
-    void services.accounts.getTheme().then((r) => {
-        if (r.ok && r.data) applyTheme(r.data)
-    })
+    if (client.theme) {
+        applyTheme(client.theme)
+        client.onThemeChanged?.(applyTheme)
+    } else {
+        void services.accounts.getTheme().then((r) => {
+            if (r.ok && r.data) applyTheme(r.data)
+        })
+    }
     createRoot(document.getElementById('root')!).render(
         <Recovery client={client}>
             <PluginReadmes initialIds={[]}>

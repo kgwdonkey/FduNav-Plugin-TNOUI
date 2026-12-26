@@ -49,15 +49,38 @@ export function readDining(html: string): MealRow[] {
         throw Error('需要登录，请打开校方页面。')
     const out = new Map<string, MealRow>()
     for (const script of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)) {
-        const lists = Array.from(script[1].matchAll(/\[[^\[\]]{1,14000}\]/g), (item) => scalarArray(item[0]))
-        for (let i = 0; i + 2 < lists.length; i++) {
-            const [names, cur, peaks] = lists.slice(i, i + 3)
-            if (!names || !cur || !peaks || names.length !== cur.length || names.length !== peaks.length)
-                continue
+        const lists = [...script[1].matchAll(/\[[^\[\]]{1,14000}\]/g)].map(match => {
+            const before = script[1].slice(Math.max(0, match.index - 72), match.index)
+            const key = /([a-zA-Z_]\w*)\s*[:=]\s*$/.exec(before)?.[1].toLowerCase() ?? ''
+            return { key, values: scalarArray(match[0]) }
+        })
+        const numbers = (array: string[] | null | undefined) =>
+            !!array?.length && array.every(value => /^\d{1,7}$/.test(value))
+        for (let i = 0; i < lists.length; i++) {
+            const names = lists[i].values
+            if (!names?.some(hallName)) continue
+            const candidates: typeof lists = []
+            for (let j = i + 1; j < lists.length && numbers(lists[j].values); j++) candidates.push(lists[j])
+            const named = (pattern: RegExp) => candidates.filter(item => pattern.test(item.key))
+            const current = named(/^(?:cur|current)$/)
+            const peak = named(/^(?:peak|peaks|max)$/)
+            const explicit = current.length === 1 && peak.length === 1
+            if (!explicit && (candidates.length !== 2 || current.length || peak.length ||
+                candidates.some(item => /(?:ids?|code|index)$/.test(item.key)))) {
+                throw Error('就餐数据列无法可靠辨认，请打开校方页面。')
+            }
+            const cur = (explicit ? current[0] : candidates[0]).values
+            const peaks = (explicit ? peak[0] : candidates[1]).values
+            if (!cur || !peaks || names.length !== cur.length || names.length !== peaks.length)
+                throw Error('就餐数据列不完整，请打开校方页面。')
             names.forEach((name, j) => {
                 const hall = hallName(name)
-                if (!hall || !/^\d{1,7}$/.test(cur[j]) || !/^\d{1,7}$/.test(peaks[j])) return
-                out.set(name, { name, hall, current: Number(cur[j]), peak: Number(peaks[j]) })
+                if (!hall) return
+                const previous = out.get(name)
+                const current = Number(cur[j]), peak = Number(peaks[j])
+                if (current > peak || (previous && (previous.current !== current || previous.peak !== peak)))
+                    throw Error('就餐数据存在冲突，请打开校方页面。')
+                out.set(name, { name, hall, current, peak })
             })
         }
     }

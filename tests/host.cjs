@@ -5,6 +5,7 @@ const { once } = require('node:events')
 const { setTimeout: delay } = require('node:timers/promises')
 const { app, dialog, session, ipcMain, BrowserWindow } = require('electron')
 const installed = []
+const interaction = process.env.FDU_INTERACTION_QA === 'yes' ? require('./interaction.cjs') : null
 const profile = process.env.FDUNAV_USER_DATA_DIR
 const host = process.env.FDU_TEST_HOST,
     folder = process.env.FDU_TEST_ARTIFACTS,
@@ -31,8 +32,40 @@ let win,
     opened = [],
     errors = [],
     dataOff = false,
-    prefReads = 0
+    prefReads = 0,
+    rejectIdentity = false,
+    startupTarget
 const js = (source) => win.webContents.executeJavaScript(source)
+const manager = '(window.fdunav?.host.plugins ?? window.plugins)'
+const manage = (action) => ok(manager + '.' + action)
+const mocksByChannel = new Map()
+const register = ipcMain.handle.bind(ipcMain)
+ipcMain.handle = (channel, handler) => {
+    if (channel === 'plugins:get') return register(channel, async (event, input) => {
+        const result = await handler(event, input)
+        if (input !== true || !startupTarget || !result.ok) return result
+        const navigateMain = startupTarget
+        startupTarget = undefined
+        return { ...result, data: { ...result.data, navigateMain } }
+    })
+    if (channel !== 'plugins:request') return register(channel, handler)
+    return register(channel, async (event, request) => {
+        const [name, input] = request.args
+        if (request.method === 'host' && rejectIdentity && name === 'account:state')
+            return { ok: false, error: '暂时无法确认账号' }
+        if (request.method === 'host' && mocksByChannel.has(name))
+            return { ok: true, data: await mocksByChannel.get(name)(input) }
+        if (request.method === 'session' && mocksByChannel.has('plugins:access')) {
+            const value = mocksByChannel.get('plugins:access')({ pluginId: request.pluginId, action: name, input })
+            return { ok: true, data: value }
+        }
+        return handler(event, request)
+    })
+}
+function broadcast(channel, value) {
+    win.webContents.send(channel, value)
+    win.webContents.send('plugins:event', { topic: 'host:' + channel.replace(':', '.'), value })
+}
 const findByUrl = (id) =>
     win.webContents.mainFrame.frames.find((f) => f.url.startsWith('fdunav-plugin://' + id + '/'))
 async function wait(fn, name, limit = 8500) {
@@ -132,8 +165,8 @@ async function resize(w, h) {
 }
 async function install(source, id, zip = false) {
     choice = source
-    await ok(zip ? 'plugins.installFromArchive()' : 'plugins.installFromDirectory()')
-    await ok('plugins.setEnabled(' + JSON.stringify(id) + ',true)')
+    await manage(zip ? 'installFromArchive()' : 'installFromDirectory()')
+    await manage('setEnabled(' + JSON.stringify(id) + ',true)')
     choice = null
 }
 async function fixture(id, fields) {
@@ -151,6 +184,7 @@ async function fixture(id, fields) {
     await install(dir, id)
 }
 function mock(ch, fn) {
+    mocksByChannel.set(ch, fn)
     ipcMain.removeHandler(ch)
     ipcMain.handle(ch, (_e, ...args) => ({ ok: true, data: fn(...args) }))
 }
@@ -452,7 +486,7 @@ function mocks() {
         updatedAt: today
     }))
     mock('notices:list', () => ({ items: dataOff ? [] : list, updatedAt: today, sources: [] }))
-    mock('notices:summary-queue', () => [])
+    mock('notices:summary-queue', () => interaction ? [{ ...list[0], id: 'test-one', status: 'queued' }] : [])
     mock('notices:mark-read', () => null)
     mock('notices:unread-state', () => ({ username: 'demo', unread: true }))
     mock(
@@ -475,7 +509,7 @@ function mocks() {
     mock('todos:save', (t) => {
         saved++
         todos.find((x) => x.id === t.id).completed = t.completed
-        win.webContents.send('agenda:changed')
+        broadcast('agenda:changed')
         return t
     })
     mock('calendar:list', () =>
@@ -613,7 +647,7 @@ async function checkFull() {
         'maximized panel fits map'
     )
 }
-async function movePanel(dx, dy, double = false) {
+async function movePanel(dx, dy, double = false, duringDrag) {
     const debug = win.webContents.debugger
     debug.attach('1.3')
     try {
@@ -639,6 +673,7 @@ async function movePanel(dx, dy, double = false) {
             await send('mouseReleased', x, y, 2)
         } else {
             await send('mouseMoved', x + Math.floor(dx / 2), y + Math.floor(dy / 2))
+            if (duringDrag) await duringDrag()
             await send('mouseMoved', x + dx, y + dy)
             await send('mouseReleased', x + dx, y + dy)
         }
@@ -1451,12 +1486,81 @@ async function testCamera() {
         'PASS native pointer drag on marker / suppressed click / wheel anchor / one close clears previous windows after reload'
     )
 }
+async function verifySessionAndData() {
+    const previous = mocksByChannel.get('timetable:get')
+    let release
+    mocksByChannel.set('timetable:get', () => new Promise(resolve => {
+        release = () => {
+            const table = structuredClone(previous())
+            table.courses[0].name = '已刷新课程'
+            resolve(table)
+        }
+    }))
+    await click('button[aria-label="刷新校园数据"]:enabled')
+    await wait(() => release, 'forced timetable request')
+    await view("window.dispatchEvent(new Event('focus'))")
+    await delay(120)
+    release()
+    await show('button[aria-label="刷新校园数据"]:enabled')
+    await layout('week')
+    await wait(() => view("document.querySelector('.tn-week')?.innerText.includes('已刷新课程')"), 'forced timetable wins')
+    mocksByChannel.set('timetable:get', previous)
+    await layout('decisions')
+    await click('.tn-progress')
+    await show('.tn-taskdetail button')
+    const list = mocksByChannel.get('todos:list')
+    mocksByChannel.set('todos:list', () => list().map(item => ({ ...item, title: '另一窗口已修改' })))
+    await click('.tn-taskdetail button')
+    await wait(() => view("document.querySelector('.tn-taskdetail')?.innerText.includes('另一窗口已修改')"), 'task refreshed')
+    assert.equal(saved, 0)
+    mocksByChannel.set('todos:list', list)
+    rejectIdentity = true
+    await view("window.dispatchEvent(new Event('focus'))")
+    await show('#account-username')
+    assert.ok(await view("!document.querySelector('.tn-taskdetail,.tn-desk-body,.tn-bulletin')"))
+    assert.ok(await view("!document.body.innerText.includes('另一窗口已修改')"))
+    rejectIdentity = false
+    await click('.tn-toast button')
+    await show('.tn-desk-body')
+    await wait(() => view("document.querySelectorAll('.tn-bulletin').length === 3"), 'confirmed account')
+    await click('.tn-progress')
+    await show('.tn-taskdetail button')
+    rejectIdentity = true
+    await click('.tn-taskdetail button')
+    await show('#account-username')
+    assert.equal(saved, 0)
+    rejectIdentity = false
+    await click('.tn-toast button')
+    await show('.tn-desk-body')
+    log('PASS forced refresh survives focus / stale task blocked / focus and write-time identity errors clear data and retry restores it')
+}
+
+async function verifyModelSettings(desktop) {
+    const extension = await view("!!document.querySelector('.settings-panel.slot-panel .extension-hint')")
+    if (!desktop && await js('!!window.fdunav')) {
+        if (extension) {
+            assert.equal(await view("document.querySelector('.extension-hint button').textContent"), '转到宿主设置')
+            const slot = await wait(() => win.webContents.mainFrame.frames.find(f =>
+                f.url.startsWith('fdunav-plugin://') && !f.url.startsWith('fdunav-plugin://' + manifest.id + '/')),
+                'mounted model settings')
+            await wait(() => slot.executeJavaScript('!!window.sdk'), 'settings sync')
+            await slot.executeJavaScript('sdk.settings.showOriginal()')
+        }
+        await wait(() => js("!!document.querySelector('.plugin-settings-layer #llm-api-key')"), 'host LLM panel')
+        await wait(() => js("!!document.querySelector('.plugin-settings-layer #llm-profile')"), 'host model profiles')
+    } else {
+        if (extension) await click('.extension-hint button')
+        await show('#llm-api-key')
+        if (desktop) await show('#llm-profile')
+    }
+}
+
 async function run() {
     win.showInactive()
     const tag = 'p' + require('node:crypto').randomBytes(4).toString('hex')
     const a = tag + '.one',
         b = tag + '.two'
-    await wait(() => js('typeof window.plugins==="object"'), 'host start')
+    await wait(() => js('!!' + manager), 'host start')
     await fixture(a, {
         pages: [
             { id: 'list', entry: 'index.html', title: '演示页面', icon: 'book' },
@@ -1466,7 +1570,7 @@ async function run() {
     })
     await fixture(b, {
         pages: [{ id: 'list', entry: 'index.html', title: '同名路由测试' }],
-        views: { 'settings.about': 'index.html' }
+        views: { 'settings.about': 'index.html', ...(process.env.FDU_API_QA === 'yes' ? { 'settings.llm': 'index.html' } : {}) }
     })
 
     if (process.env.FDU_PUBLIC_PACKAGES) {
@@ -1481,8 +1585,10 @@ async function run() {
         }
         log('Local package copies', installed.map((s) => s.name + ' ' + s.version).join(', '))
     }
-    await install(path.join(project, 'package.zip'), manifest.id, true)
-    await ok('plugins.selectApplication(' + JSON.stringify(manifest.id) + ')')
+    const desktop = process.env.FDU_TEST_DESKTOP === 'yes'
+    const source = !desktop ? 'package.zip' : process.env.FDU_TEST_DESKTOP_ARCHIVE === 'yes' ? 'package-api2.zip' : 'dist-desktop'
+    await install(path.join(project, source), manifest.id, source.endsWith('.zip'))
+    await manage('selectApplication(' + JSON.stringify(manifest.id) + ')')
     await reload()
     await show('.tn-launch')
     await wait(() => view("document.querySelector('.tn-launch-art')?.naturalWidth>0"), 'startup artwork')
@@ -1490,6 +1596,7 @@ async function run() {
     await wait(() => view("!document.querySelector('.tn-launch')"), 'splash dismissed automatically')
     await show('#account-username')
     await capture('login')
+    if (interaction) await interaction.beforeLogin({ click, nav, view, log })
     await view(
         `{for (const id of ['account-username','account-password']){const el=document.getElementById(id);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'test-only');el.dispatchEvent(new Event('input',{bubbles:true}))}}`
     )
@@ -1501,7 +1608,42 @@ async function run() {
     await show('.tn-desk-body')
     await wait(() => view("document.querySelectorAll('.tn-bulletin').length===3"), 'data')
     assert.ok(await js("document.querySelector('.plugin-drag-region')?.getBoundingClientRect().width>0"))
-    log('PASS ZIP handshake / login / setup / live services / drag region')
+    log('PASS', desktop ? source.endsWith('.zip') ? 'API 2 ZIP' : 'API 2 directory' : 'API 1 ZIP', 'handshake / login / setup / live services / drag region')
+    if (interaction) {
+        await interaction.exercise({
+            click, view, log, nav, go, show, wait, delay, movePanel, rect, js, mocksByChannel, broadcast, resize
+        })
+        assert.deepEqual(errors, [])
+        return
+    }
+    if (process.env.FDU_API_QA === 'yes') {
+        assert.equal(await view("typeof window.fdunav.host.accounts.getState"), 'function')
+        assert.equal(await view("typeof window.fdunav.request"), 'undefined')
+        await verifySessionAndData()
+        await go('plugin.' + a + '/list')
+        await verifyGuest(a, 'plugin.list')
+        await findByUrl(a).executeJavaScript("void setTimeout(() => sdk.navigate('plugin.other?filter=new'), 20)")
+        await verifyGuest(a, 'plugin.other')
+        await nav('设置')
+        await verifyGuest(a, 'settings.general')
+        await click('#tab-llm')
+        await verifyModelSettings(desktop)
+        await click('#tab-plugins')
+        await show('.tn-manager .plugins-grid')
+        await click('.tn-manager .plugins-tab:nth-child(2)')
+        await show('.tn-manager .plugins-tab:nth-child(2)[aria-pressed=true]')
+        if (desktop) {
+            broadcast('theme:changed', 'light')
+            await wait(() => view("document.documentElement.dataset.theme === 'light'"), 'theme event')
+        }
+        startupTarget = { pluginId: a, route: 'plugin.' + a + '/other?filter=cold' }
+        await reload()
+        await verifyGuest(a, 'plugin.other')
+        assert.equal(startupTarget, undefined)
+        assert.deepEqual(errors, [])
+        log('PASS cold navigation / routed provider / settings / model configuration / manager / market')
+        return
+    }
     if (process.env.FDU_JIANGWAN_QA) {
         await jiangwanChecks()
         return
@@ -1624,8 +1766,10 @@ async function run() {
             () => view("document.querySelector('.tn-info')?.innerText.includes('72 次')"),
             'dining opt-in'
         )
+        if (await js('!!window.fdunav')) assert.match(meals[0].requestId, /^[a-f0-9-]{36}$/)
         assert.deepEqual(meals, [
             {
+                ...('requestId' in meals[0] ? { requestId: meals[0].requestId } : {}),
                 url: 'https://my.fudan.edu.cn/simple_list/stqk',
                 method: 'GET',
                 auth: 'fudan-uis',
@@ -2002,7 +2146,7 @@ async function run() {
     log('PASS zoom / reset / map toggle')
     const pageA = 'plugin.' + a + '/list',
         pageB = 'plugin.' + b + '/list'
-    const verifyGuest = async (id, surface) => {
+    async function verifyGuest(id, surface) {
         await wait(
             async () =>
                 findByUrl(id) &&
@@ -2075,14 +2219,14 @@ async function run() {
     )
 
     await nav('校园地图首页')
-    win.webContents.send('plugins:navigate-main', { pluginId: a, route: 'plugin.list' })
+    broadcast('plugins:navigate-main', { pluginId: a, route: 'plugin.list' })
     await verifyGuest(a, 'plugin.list')
-    win.webContents.send('plugins:navigate-main', { pluginId: b, route: 'plugin.list' })
+    broadcast('plugins:navigate-main', { pluginId: b, route: 'plugin.list' })
     await verifyGuest(b, 'plugin.list')
     await nav('校园地图首页')
     log('PASS widget-originated relative routes with duplicate page ids')
     const ids = await view("Array.from(document.querySelectorAll('.tn-nav button'),e=>e.dataset.route)")
-    win.webContents.send(
+    broadcast(
         'settings:sidebar-changed',
         ids
             .slice()
@@ -2091,7 +2235,7 @@ async function run() {
     )
     await wait(() => view(`!document.querySelector('[data-route="${pageA}"]')`), 'hide extension')
     assert.equal(await view("document.querySelector('.tn-nav button').dataset.route"), ids.at(-1))
-    win.webContents.send(
+    broadcast(
         'settings:sidebar-changed',
         ids.map((id) => ({ id, enabled: true }))
     )
@@ -2165,9 +2309,7 @@ async function run() {
     await delay(420)
     assert.ok(prefReads - atLoad < 3, 'preferences cannot loop')
     await click('#tab-llm')
-    if (await view("!!document.querySelector('.settings-panel.slot-panel')"))
-        await click('.extension-hint button')
-    await show('#llm-api-key')
+    await verifyModelSettings(desktop)
     await resize(360, 480)
     await capture('narrow-settings')
     await nav('校园地图首页')
@@ -2332,24 +2474,24 @@ async function run() {
             }
         }
     }
-    await ok('plugins.selectApplication(null)')
+    await manage('selectApplication(null)')
     await Promise.all([once(win.webContents, 'did-finish-load'), Promise.resolve(win.webContents.reload())])
     await wait(
         () => js("!!document.querySelector('.app-shell')&&!document.querySelector('.plugin-host-app')"),
         'stock UI'
     )
     log('PASS small viewport / empty data / native plugin manager / default restore')
-    await ok('plugins.selectApplication(' + JSON.stringify(manifest.id) + ')')
+    await manage('selectApplication(' + JSON.stringify(manifest.id) + ')')
     await reload()
     await wait(() => view('!!document.querySelector(".tn-nav")'), 'theme visible before safe mode')
     const loaded = once(win.webContents, 'did-finish-load')
-    await js('void plugins.enterSafeMode()')
+    await js('void ' + manager + '.enterSafeMode()')
     await loaded
     await wait(
         () => js("!!document.querySelector('.app-shell')&&!document.querySelector('.plugin-host-app')"),
         'safe mode fallback'
     )
-    assert.equal((await ok('plugins.get()')).safeMode, true)
+    assert.equal((await manage('get()')).safeMode, true)
     log('PASS safe mode fallback')
     assert.ok(
         !errors.some((x) =>

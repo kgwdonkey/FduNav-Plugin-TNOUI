@@ -1,3 +1,4 @@
+import { host } from './services'
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react'
 import type { CampusCardBalance } from '@host/shared/campus-card'
 import { Icon } from './ui'
@@ -14,10 +15,10 @@ function useBalance() {
         fail('')
         try {
             if (action === 'records') {
-                const r = await window.campusCard!.openRecords()
+                const r = await host.campusCard.openRecords()
                 if (!r.ok) fail(r.error)
             } else {
-                const r = await window.campusCard!.balance(true)
+                const r = await host.campusCard.balance(true)
                 if (r.ok) set(r.data)
                 else fail(r.error)
             }

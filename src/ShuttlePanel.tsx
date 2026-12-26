@@ -1,7 +1,8 @@
+import { host } from './services'
 import { useState } from 'react'
 import { siteIds, siteTitles, type Site } from './atlas'
 import { departureStop, type Stop } from './stops'
-import { dayNames, asMinute, nextAt, trips, noticePage, schedulePage, type Choice } from './shuttle'
+import { dayNames, asMinute, nextAt, trips, noticePage, schedulePage, term, type Choice } from './shuttle'
 import type { BoardProps } from './ui'
 
 export function BusIcon() {
@@ -43,7 +44,7 @@ export function ShuttlePanel({ stop, data, nav }: { stop: Stop } & BoardProps) {
     }
     const link = async (url: string) => {
         try {
-            failed(!(await window.plugins!.openLink(url)).ok)
+            failed(!(await host.plugins.openLink(url)).ok)
         } catch {
             failed(true)
         }
@@ -122,6 +123,7 @@ export function ShuttlePanel({ stop, data, nav }: { stop: Stop } & BoardProps) {
                 <span>{note}</span>
             </div>
             {route.warning && <div className="tn-bus-warning">{route.warning}</div>}
+            {route.manual && route.outside && <div className="tn-bus-warning">{term.label}常规班表，仅供参考。</div>}
             {route.suspended && <div className="tn-bus-warning">乐跑赛期间暂停 12 点前班次。</div>}
             {route.times.length > 0 && (
                 <details
@@ -152,7 +154,7 @@ export function ShuttlePanel({ stop, data, nav }: { stop: Stop } & BoardProps) {
             )}
             <div className="tn-bus-source">
                 <span>
-                    {stamp
+                    {route.outside ? term.label + ' · 超出有效期' : stamp
                         ? '已核对 ' +
                           new Date(stamp).toLocaleTimeString('zh-CN', {
                               timeZone: 'Asia/Shanghai',
@@ -160,7 +162,7 @@ export function ShuttlePanel({ stop, data, nav }: { stop: Stop } & BoardProps) {
                               hour: '2-digit',
                               minute: '2-digit'
                           })
-                        : '内置 · 2026 秋季'}
+                        : '内置 · ' + term.label}
                 </span>
                 {canRefresh && (
                     <button disabled={busy} onClick={() => void refresh()}>

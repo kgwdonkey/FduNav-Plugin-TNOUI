@@ -1,3 +1,4 @@
+import { host } from './services'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Result } from '@host/shared/accounts'
 import {
@@ -18,7 +19,9 @@ import { readDining, portal, type MealRow } from './campus'
 import type { LibraryCrowding } from '@host/shared/library'
 import { circledCourse, orderTodos } from './model'
 import { useShuttle } from './useShuttle'
+import type { useSession } from './useSession'
 import { mobile } from './mobile'
+import { preferRefresh, toggleTask } from './requests'
 interface Snapshot {
     events: CalendarEvent[]
     table: Timetable | null
@@ -62,7 +65,12 @@ export function useClock() {
     }, [])
     return now
 }
-export function useCampusData(user: string | null, now: Date, client: PluginClient, manifest?: PluginManifest) {
+export function useCampusData(
+    session: ReturnType<typeof useSession>, now: Date, client: PluginClient, manifest?: PluginManifest
+) {
+    const { user, isCurrent, invalidate } = session
+    const lastLogin = session.account?.lastLogin ?? null
+    const identity = useMemo(() => user ? { username: user, lastLogin } : null, [user, lastLogin])
     const [dining, setDining] = useState<{ rows: MealRow[]; busy: boolean; error: string; stamp: number }>({
         rows: [],
         busy: false,
@@ -71,12 +79,13 @@ export function useCampusData(user: string | null, now: Date, client: PluginClie
     })
     const mealSeq = useRef(0),
         mealPending = useRef(false)
-    const network = !!manifest?.accessPermissions?.includes('net')
-    const canReadMeals =
-        network &&
-        !!manifest?.accessPermissions?.includes('fudan-uis') &&
-        !!manifest.hostPermissions?.includes('https://my.fudan.edu.cn')
-    const canReadSchedule = network && !!manifest?.hostPermissions?.includes('https://www.xyfw.fudan.edu.cn')
+    const legacy = manifest?.apiVersion === 1 ? manifest : undefined
+    const network = !!legacy?.accessPermissions?.includes('net')
+    const canReadMeals = !!manifest && (!legacy || (network &&
+        !!legacy.accessPermissions?.includes('fudan-uis') &&
+        !!legacy.hostPermissions?.includes('https://my.fudan.edu.cn')))
+    const canReadSchedule = !!manifest && (!legacy || (network &&
+        !!legacy.hostPermissions?.includes('https://www.xyfw.fudan.edu.cn')))
     const shuttle = useShuttle(client, user, now, canReadSchedule)
     useEffect(() => {
         if (!dining.stamp) return
@@ -93,9 +102,9 @@ export function useCampusData(user: string | null, now: Date, client: PluginClie
         return () => {
             mealSeq.current++
         }
-    }, [user])
+    }, [identity])
     async function checkMeal() {
-        if (!canReadMeals || !user || mealPending.current) return
+        if (!canReadMeals || !identity || !isCurrent() || mealPending.current) return
         const seq = ++mealSeq.current
         mealPending.current = true
         setDining((s) => ({ ...s, busy: true, error: '' }))
@@ -130,8 +139,8 @@ export function useCampusData(user: string | null, now: Date, client: PluginClie
     const refreshLibrary = useRef<() => void>(() => {})
     const [libBusy, libLoading] = useState(false)
     const [snapshot, setData] = useState<Snapshot>(empty)
-    const [owner, assign] = useState(user)
-    const data = owner === user ? snapshot : empty
+    const [owner, assign] = useState(identity)
+    const data = owner === identity ? snapshot : empty
     const cached = useRef<() => void>(() => {})
     const readCache = useCallback(() => cached.current(), [])
     const [errors, setErrors] = useState<Record<string, string>>({})
@@ -142,11 +151,11 @@ export function useCampusData(user: string | null, now: Date, client: PluginClie
     const refresh = useCallback(() => reload.current(true), [])
     useEffect(() => {
         let live = true
-        assign(user)
+        assign(identity)
         setData(empty)
         setErrors({})
         setLoading(false)
-        if (!user) return
+        if (!identity) return
         // Independent reads keep fast data visible when one campus service is down.
         const stamps = new Map<string, number>()
         const fetch = async <K extends keyof Snapshot, T>(
@@ -176,21 +185,21 @@ export function useCampusData(user: string | null, now: Date, client: PluginClie
             fetch(
                 'events',
                 '日程',
-                () => window.calendar!.list(),
+                () => host.calendar.list(),
                 (a) => a
             )
         const tasks = () =>
             fetch(
                 'todos',
                 '待办',
-                () => window.todos!.list(),
+                () => host.todos.list(),
                 (a) => orderTodos(a)
             )
-        const msgs = (force = false) =>
+        const msgs = preferRefresh(force =>
             fetch(
                 'notices',
                 '通知',
-                () => window.notices!.list(force),
+                () => host.notices.list(force),
                 (a) =>
                     a.items
                         .slice()
@@ -199,13 +208,16 @@ export function useCampusData(user: string | null, now: Date, client: PluginClie
                                 Number(x.read) - Number(y.read) || y.published.localeCompare(x.published)
                         )
             )
-        const table = (force = false) =>
+        )
+        const table = preferRefresh(force =>
             fetch(
                 'table',
                 '课表',
-                () => (force ? window.timetable!.get({ refresh: true }) : window.timetable!.cached()),
+                () => (force ? host.timetable.get({ refresh: true }) : host.timetable.cached()),
                 (a) => a
             )
+        )
+        const mail = preferRefresh(force => fetch('mail', '邮箱', () => host.mail.overview(force), item => item))
         let libraryPending = false
         const library = async (force = false) => {
             if (libraryPending || !live) return
@@ -214,7 +226,7 @@ export function useCampusData(user: string | null, now: Date, client: PluginClie
             await fetch(
                 'library',
                 '图书馆',
-                () => window.library!.crowding(force),
+                () => host.library.crowding(force),
                 (a) => a
             )
             libraryPending = false
@@ -236,15 +248,10 @@ export function useCampusData(user: string | null, now: Date, client: PluginClie
                     fetch(
                         'weather',
                         '天气',
-                        () => window.weather!.forecast(force),
+                        () => host.weather.forecast(force),
                         (a) => a.campuses
                     ),
-                fetch(
-                    'mail',
-                    '邮箱',
-                    () => window.mail!.overview(force),
-                    (a) => a
-                )
+                mail(force)
             ])
             pending = false
             if (live) setLoading(false)
@@ -260,18 +267,13 @@ export function useCampusData(user: string | null, now: Date, client: PluginClie
         }
         cached.current = () => {
             focus()
-            void fetch(
-                'mail',
-                '邮箱',
-                () => window.mail!.overview(false),
-                (a) => a
-            )
+            void mail()
         }
         const stop = [
-            window.calendar!.onChanged(agenda),
-            window.todos!.onChanged(tasks),
-            window.notices!.onChanged(() => void msgs()),
-            window.notices!.onUnreadChanged(() => void msgs())
+            host.calendar.onChanged(agenda),
+            host.todos.onChanged(tasks),
+            host.notices.onChanged(() => void msgs()),
+            host.notices.onUnreadChanged(() => void msgs())
         ]
         const timer = setInterval(() => {
             if (!document.hidden) void load()
@@ -285,7 +287,7 @@ export function useCampusData(user: string | null, now: Date, client: PluginClie
             stop.forEach((f) => f())
             window.removeEventListener('focus', focus)
         }
-    }, [user, today])
+    }, [identity, today])
     const items = useMemo(
         () => calendarOccurrences(data.table, data.events, today, today),
         [data.table, data.events, today]
@@ -303,9 +305,16 @@ export function useCampusData(user: string | null, now: Date, client: PluginClie
         shuttle,
         canReadMeals,
         checkMeal,
-        dining: owner === user ? dining : { rows: [], busy: false, error: '', stamp: 0 },
-        errors: owner === user ? errors : ({} as Record<string, string>),
+        dining: owner === identity ? dining : { rows: [], busy: false, error: '', stamp: 0 },
+        errors: owner === identity ? errors : ({} as Record<string, string>),
         loading,
+        toggleTask: async (task: Todo, mounted: () => boolean) => {
+            if (!identity || identity !== owner || errors.todos)
+                return { ok: false, error: '请刷新待办后操作。' } as const
+            const result = await toggleTask(host, task, identity, () => mounted() && isCurrent(), invalidate)
+            if (mounted() && isCurrent()) readCache()
+            return result
+        },
         refresh,
         readCache,
         items,

@@ -11,6 +11,11 @@ if (!existsSync(join(host, 'src/renderer/src/useAppSetup.ts'))) {
     throw Error('请将 FDUNAV_ROOT 指向包含新版设置初始化、已安装依赖的 FduNav 源码目录。')
 }
 
+export const desktopOnly = process.argv.includes('--desktop')
+const sdk = readFileSync(join(host, 'src/plugin-sdk/index.ts'), 'utf8')
+export const supportsV2 = /export\s+(?:async\s+)?function\s+connect\s*\(/.test(sdk)
+if (desktopOnly && !supportsV2) throw Error('桌面版构建需要支持插件 API 2 的 FduNav-Desktop。')
+
 const requireHost = createRequire(join(host, 'package.json'))
 export const vite = () => import(pathToFileURL(requireHost.resolve('vite')).href)
 
@@ -25,7 +30,10 @@ function typecheck(host) {
     const source = readFileSync(join(root, 'tsconfig.json'), 'utf8')
     const config = JSON.parse(source, (_, value) => typeof value === 'string' &&
         value.startsWith('../FduNav-Desktop/') ? resolve(host, value.slice('../FduNav-Desktop/'.length)) : value)
-    if (host !== mobileHost) config.exclude = ['src/mobile-entry.ts']
+    config.exclude = desktopOnly
+        ? ['src/connection.ts', 'src/mobile-entry.ts', 'src/mobileServices.ts']
+        : host === mobileHost ? ['src/desktop.ts'] : ['src/desktop.ts', 'src/mobile-entry.ts', 'src/mobileServices.ts']
+    if (desktopOnly) config.compilerOptions.paths['@theme/connection'] = ['./src/desktop.ts']
     const file = join(root, '.tsconfig-' + process.pid + '.json')
     writeFileSync(file, JSON.stringify(config), {flag: 'wx'})
     try {
@@ -39,7 +47,7 @@ function typecheck(host) {
 }
 
 if (import.meta.main) {
-    checkMobileHost()
+    if (!desktopOnly) checkMobileHost()
     typecheck(host)
-    if (!process.exitCode) typecheck(mobileHost)
+    if (!desktopOnly && !process.exitCode) typecheck(mobileHost)
 }

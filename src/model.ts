@@ -251,7 +251,7 @@ export function pluginTarget(route: string, links: readonly PluginPageLink[], so
     if (!route.startsWith('plugin.')) return
     const id = route.slice(7)
     const key = id.includes('/') ? route : source ? `plugin.${source}/${id}` : ''
-    return links.find((link) => link.route === key)?.route
+    return links.find((link) => key === link.route || key.startsWith(link.route + '/') || key.startsWith(link.route + '?'))?.route
 }
 export type Layout = 'decisions' | 'overview' | 'campus' | 'week'
 export const layoutItems: Record<Layout, string> = {

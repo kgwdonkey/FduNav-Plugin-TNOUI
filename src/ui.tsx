@@ -1,7 +1,7 @@
 import { GlyphIcon, tint, type Glyph } from './Glyphs'
 import type { IconName, BuiltinPage } from '@host/shared/plugins'
 import type { SidebarItemKey } from '@host/shared/general-settings'
-import type { Notice } from '@host/shared/notices'
+import type { Notice, NoticeRef } from '@host/shared/notices'
 import type { MailItem } from '@host/shared/mail'
 import type { ReactNode } from 'react'
 import type { CampusData } from './data'
@@ -34,6 +34,7 @@ export interface Nav {
     go: (p: Page) => void
     toggle: (p: Page) => void
     notice: (n: Notice) => void
+    openSummary: (ref: NoticeRef) => Promise<void>
     mail: (m: MailItem) => void
     task: (id: string) => void
     layout: (l: Layout) => void

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { bundled, parsePages, parseSourceLink, schedulePage, shanghai, type Timetable } from './shuttle'
+import { bundled, parsePages, parseSourceLink, schedulePage, schedulePeriod, shanghai, type Timetable } from './shuttle'
 import type { PluginClient } from './sdk'
 
 async function readPublished(client: PluginClient): Promise<Timetable> {
@@ -12,6 +12,7 @@ async function readPublished(client: PluginClient): Promise<Timetable> {
     })
     if (!html.ok || typeof html.body !== 'string') throw Error('page unavailable')
     const url = parseSourceLink(html.body)
+    const period = schedulePeriod(html.body)
     const pdf = await client.net.fetch({ url, method: 'GET', responseType: 'base64', timeoutMs: 15000 })
     if (
         !pdf.ok ||
@@ -50,7 +51,7 @@ async function readPublished(client: PluginClient): Promise<Timetable> {
             )
             page.cleanup()
         }
-        return parsePages(pages)
+        return parsePages(pages, period)
     } finally {
         await task.destroy()
     }

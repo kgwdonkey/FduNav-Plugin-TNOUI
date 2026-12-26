@@ -88,7 +88,7 @@ def prepare(page, info, signed_in=False):
                                          educationLevel="undergraduate", grade=2025, major="数学", campus="邯郸校区"),
         "calendar:list": [], "todos:list": [],
         "notices:list": dict(items=[notice], sources=[], updatedAt=None),
-        "notices:mark-read": None,
+        "notices:mark-read": None, "notices:get": notice,
         "notices:summary-queue": [dict(**notice, id="one", status="queued")],
         "notices:detail": dict(content=content, imageCount=0, attachments=[], requiresLogin=False,
                                 body=[dict(type="element", tag="pre", children=[dict(type="text", text=content)])]),
@@ -154,6 +154,10 @@ def check(page, info):
     expect(find(".tn-tabs")).to_have_count(0)
     expect(find(".tn-fit")).to_have_count(0)
     expect(find(".tn-survey")).to_have_count(0)
+    tap("#tab-plugins")
+    tap(".tn-identity")
+    expect(find("#tab-account")).to_have_attribute("aria-selected", "true")
+    print("PASS signed-out account control returns from manager to the login form")
     find("#account-username").fill("demo")
     size(320, 310)
     find("#account-password").fill("local-fixture")
@@ -162,6 +166,20 @@ def check(page, info):
     size(390, 844)
     tab("campus")
     expect(find(".tn-map-next")).to_contain_text("数学分析")
+    tap(".tn-more")
+    find(".tn-more").press("Escape")
+    expect(find(".tn-more")).to_have_attribute("aria-expanded", "false")
+    expect(find(".tn-map-next")).to_be_visible()
+    tap(".tn-more")
+    tap(".tn-map-strip [data-site='jiangwan']")
+    expect(find(".tn-more")).to_have_attribute("aria-expanded", "false")
+    expect(find(".tn-geography")).to_have_attribute("data-map", "jiangwan")
+    tap(".tn-more")
+    tab("campus")
+    expect(find(".tn-more")).to_have_attribute("aria-expanded", "false")
+    expect(find(".tn-map-next")).to_be_visible()
+    tap(".tn-map-strip [data-site='handan']")
+    print("PASS dismiss map tools on Escape, campus change and map re-entry, restoring the next class")
     expect(find(".tn-survey canvas:not(.tn-plate)[data-ready]").first).to_be_attached()
     expect(find(".tn-survey canvas:not([data-ready])")).to_have_count(0)
     assert find(".tn-survey").evaluate("""el => {
@@ -416,6 +434,11 @@ def check(page, info):
     tap(".summary-queue-anchor button")
     expect(find(".summary-queue-panel")).to_be_in_viewport(ratio=0.99)
     tap(".summary-queue-backdrop")
+    tap(".summary-queue-anchor button")
+    tap(".summary-queue-card-open")
+    expect(find(".notice-body")).to_be_visible()
+    tap(".notice-detail-bar button")
+    expect(find(".notice-open")).to_be_visible()
     tab("notices")
     tap(".notice-open")
     expect(find(".notice-body")).to_be_visible()
@@ -468,6 +491,46 @@ def check(page, info):
     print("PASS eight screen sizes, navigation, expanded tools, app directory, settings, host manager and logout")
 
 
+def check_export(page):
+    source = subprocess.check_output([
+        "node", "--disable-warning=ExperimentalWarning", "-e",
+        "process.stdout.write(require('node:module').stripTypeScriptTypes(require('node:fs').readFileSync(process.argv[1],'utf8')))",
+        str(root / "src/mobileExport.ts")
+    ], encoding="utf8")
+    page.set_content("<!doctype html><meta charset='utf-8'><body></body>")
+    page.add_script_tag(type="module", content=source + "\nwindow.exportJson = exportJson")
+    page.wait_for_function("typeof window.exportJson === 'function'")
+    page.evaluate("""() => {
+        window.write = () => exportJson({filename:'fixture.json', value:{demo:true}})
+        Object.defineProperty(navigator,'canShare',{value:()=>window.sharing})
+        Object.defineProperty(navigator,'share',{value:async () => {
+            if (window.cancel) throw new DOMException('cancel','AbortError')
+        }})
+        document.execCommand = op => op === 'copy' && window.copyOk
+    }""")
+    assert page.evaluate("sharing=true;write()") == {"ok": True, "data": "shared"}
+    assert page.evaluate("cancel=true;write()") == {"ok": False, "cancelled": True, "data": "cancelled"}
+    for copied, status in [(True, 'copied'), (False, 'manual'), (None, 'cancelled')]:
+        page.evaluate("""ok => {
+            window.copyOk=ok;window.sharing=false;window.result=null
+            void write().then(value=>window.result=value)
+        }""", copied)
+        dialog = page.locator(".tn-export")
+        expect(dialog).to_be_visible()
+        field = dialog.locator("textarea")
+        field.evaluate("node=>window.lastField=node")
+        if copied is not None:
+            dialog.get_by_text("复制 JSON").click()
+            expect(dialog.get_by_text("已复制" if copied else "请长按复制")).to_be_visible()
+        assert page.evaluate("window.result") is None
+        dialog.get_by_text("关闭").click()
+        expect(dialog).to_have_count(0)
+        result = page.evaluate("window.result")
+        assert result["data"] == status and result["ok"] == (status == "copied"), result
+        assert page.evaluate("window.lastField.value") == ""
+    print("PASS export waits for completion, handles cancellation, manual copy and clears sensitive text")
+
+
 if __name__ == "__main__":
     with runtime() as info, sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM") or shutil.which("chromium"))
@@ -475,5 +538,6 @@ if __name__ == "__main__":
             page = browser.new_page(viewport=dict(width=390, height=844), has_touch=True,
                                     is_mobile=True, device_scale_factor=2, locale="zh-CN", timezone_id="UTC")
             check(page, info)
+            check_export(browser.new_page())
         finally:
             browser.close()

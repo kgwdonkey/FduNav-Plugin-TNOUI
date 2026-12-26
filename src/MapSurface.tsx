@@ -1,3 +1,4 @@
+import { host } from './services'
 import { mobile } from './mobile'
 import { BusIcon } from './ShuttlePanel'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from 'react'
@@ -91,7 +92,7 @@ export function SurveyLayer({
 }) {
     const stem = './atlas/' + site + '-' + (air ? 'air' : 'plan')
     const recent = useRef<{ stem: string; keys: number[]; resolution: MapResolution } | null>(null)
-    const previous = mobile && recent.current?.stem === stem ? recent.current : null
+    const previous = recent.current?.stem === stem ? recent.current : null
     const keys: number[] = []
     const resolution = mapResolution(k * window.devicePixelRatio, previous?.resolution)
     const preview = resolution !== 'plate'
@@ -114,7 +115,7 @@ export function SurveyLayer({
             }
         // Reuse the previous view's decoded tiles on a quick reversal. Never
         // fetch offscreen images or evict a visible tile to fill this budget.
-        if (previous) {
+        if (mobile && previous) {
             for (const key of previous.keys) {
                 if (keys.length >= 4) break
                 if (!keys.includes(key)) keys.push(key)
@@ -122,7 +123,7 @@ export function SurveyLayer({
         }
     }
     useLayoutEffect(() => {
-        if (mobile) recent.current = { stem, keys, resolution }
+        recent.current = { stem, keys, resolution }
     })
     const tiles = keys.map((key) => {
         const i = Math.floor(key / 4),
@@ -154,7 +155,7 @@ export function MapLinks({ id }: { id: Site }) {
     async function open(url: string) {
         show('')
         try {
-            const response = await window.plugins!.openLink(url)
+            const response = await host.plugins.openLink(url)
             if (response.ok) return
         } catch {}
         show('未能在浏览器打开，请检查网络。')

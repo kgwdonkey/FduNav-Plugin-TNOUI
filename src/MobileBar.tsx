@@ -47,14 +47,7 @@ export function MobileBar({ data, nav, user, route, sidebarOpen, slot, map, open
                 )}
                 <div className="tn-mobile-actions">
                     {user && !slot && (
-                        <SummaryQueuePanel
-                            username={user}
-                            onOpenNotice={async (ref) => {
-                                const r = await window.notices!.getNotice(ref)
-                                if (!r.ok) throw Error(r.error)
-                                nav.notice(r.data)
-                            }}
-                        />
+                        <SummaryQueuePanel username={user} onOpenNotice={nav.openSummary} />
                     )}
                     {!user && <Key title="应用目录" icon="menu" act={() => nav.go('apps')} />}
                     {user && (
